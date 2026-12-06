@@ -203,6 +203,49 @@ class KnowledgeGraph:
             found.setdefault(node.id, {"id": node.id, "type": node.type, "label": node.label, "matched": phrase})
         return sorted(found.values(), key=lambda item: lowered.find(item["matched"]))
 
+    FUZZY_CLASSES = ("PaymentRail", "Gateway", "IssuerBank", "Route", "Service", "Experiment", "Metric")
+
+    def resolve_fuzzy(self, text: str, cutoff: float = 0.85) -> list[dict]:
+        """Typo-tolerant matching for names the exact pass missed ("hdcf", "gatway b").
+
+        Words already matched exactly are left alone. A window of one to three
+        words matches a label or alias with the same first letter when it is
+        one adjacent swap, insertion, deletion or substitution away, or close
+        by sequence ratio; the best match claims its words.
+        """
+        from difflib import SequenceMatcher
+
+        words = re.sub(r"[^a-z0-9\- ]", " ", text.lower()).split()
+        taken: set[int] = set()
+        for entity in self.resolve(text):
+            parts = entity["matched"].split()
+            for i in range(len(words) - len(parts) + 1):
+                if words[i:i + len(parts)] == parts:
+                    taken.update(range(i, i + len(parts)))
+        phrases = [(phrase, node) for node in self.nodes.values()
+                   if any(self.is_a(node.id, c) for c in self.FUZZY_CLASSES)
+                   for phrase in {node.label.lower(), *node.aliases} if len(phrase) >= 4]
+        found: dict[str, dict] = {}
+        for size in (3, 2, 1):
+            for i in range(len(words) - size + 1):
+                span = set(range(i, i + size))
+                window = " ".join(words[i:i + size])
+                if span & taken or len(window) < 4:
+                    continue
+                best = None
+                for phrase, node in phrases:
+                    if phrase[0] != window[0] or abs(len(phrase) - len(window)) > 2 or phrase == window:
+                        continue
+                    close = _edit_distance(window, phrase) <= 1
+                    ratio = SequenceMatcher(None, window, phrase).ratio()
+                    if (close or ratio >= cutoff) and (best is None or ratio > best[0]):
+                        best = (ratio, node)
+                if best and best[1].id not in found:
+                    taken |= span
+                    found[best[1].id] = {"id": best[1].id, "type": best[1].type, "label": best[1].label,
+                                         "matched": window, "fuzzy": True, "score": round(best[0], 2)}
+        return list(found.values())
+
     def intent(self, text: str) -> tuple[str, dict[str, int]]:
         lowered = " " + text.lower() + " "
         scores = {}
@@ -259,6 +302,22 @@ class KnowledgeGraph:
             graph.append(entry)
         context["rdf"] = "http://www.w3.org/1999/02/22-rdf-syntax-ns#"
         return {"@context": context, "@graph": graph}
+
+
+def _edit_distance(a: str, b: str) -> int:
+    """Optimal string alignment distance: edits plus adjacent swaps."""
+    d = [[0] * (len(b) + 1) for _ in range(len(a) + 1)]
+    for i in range(len(a) + 1):
+        d[i][0] = i
+    for j in range(len(b) + 1):
+        d[0][j] = j
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            d[i][j] = min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                d[i][j] = min(d[i][j], d[i - 2][j - 2] + 1)
+    return d[len(a)][len(b)]
 
 
 @cache

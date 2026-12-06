@@ -322,6 +322,8 @@ def deployments(limit: int = Query(default=20, ge=1, le=100)) -> list[dict]:
         ]
 
 
+from paylens.agentic.api import live as agent_live  # noqa: E402
+from paylens.agentic.api import router as agent_router  # noqa: E402
 from paylens.investigator.api import live as investigator_live  # noqa: E402
 from paylens.investigator.api import router as investigator_router  # noqa: E402
 from paylens.replay.api import live, router  # noqa: E402
@@ -330,4 +332,6 @@ app.include_router(router)
 app.include_router(live)
 app.include_router(investigator_router)
 app.include_router(investigator_live)
+app.include_router(agent_router)
+app.include_router(agent_live)
 app.include_router(private)

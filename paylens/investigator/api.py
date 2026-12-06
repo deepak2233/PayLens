@@ -115,15 +115,16 @@ def _experiment_result(payload: dict) -> dict:
             "readout": report, "claims": claims, "steps": [step]}
 
 
-def _answer(question: str, overrides: dict, *, scenario: str | None, live_store: bool) -> dict:
+def _answer(question: str, overrides: dict, *, scenario: str | None, live_store: bool, inv=None, engine=None,
+            source: dict | None = None, truth: dict | None = None) -> dict:
     started = time.perf_counter()
     run_id = str(uuid.uuid4())
-    inv = _investigator()
+    inv = inv or _investigator()
     understanding = inv.understand(question, overrides)
     intent = understanding["intent"]
     scope = understanding["scope"]
-    source = {"id": scenario or "live", "type": "private_stream" if live_store else "synthetic",
-              "title": "Live payment events" if live_store else SCENARIOS[scenario]}
+    source = source or {"id": scenario or "live", "type": "private_stream" if live_store else "synthetic",
+                        "title": "Live payment events" if live_store else SCENARIOS[scenario]}
     evidence: list[dict] = []
     if intent == "intent:experiment":
         experiments = [e for e in understanding["entities"] if e["type"] == "Experiment"]
@@ -137,7 +138,8 @@ def _answer(question: str, overrides: dict, *, scenario: str | None, live_store:
         result = _describe(understanding)
         source = {"id": "ontology", "type": "ontology", "title": f"Ontology v{load_graph().version}"}
     else:
-        with analytics_scope(None if live_store else demo_engine(scenario)) as session:
+        bind = None if live_store else (engine or demo_engine(scenario))
+        with analytics_scope(bind) as session:
             if live_store:
                 observed, complete = _read_horizon(session, ("payments",))
             else:
@@ -149,9 +151,11 @@ def _answer(question: str, overrides: dict, *, scenario: str | None, live_store:
         source["coverage"] = "fixture" if not live_store else "attested" if complete else "latest_event_only"
         source["observed_through"] = observed.isoformat()
     understanding = {**understanding, "scope": scope.as_dict()}
+    if truth is None and scenario in SCENARIO_TRUTH and result["kind"] == "incident":
+        truth = _truth(scenario)
     return {"run_id": run_id, "question": question, "understanding": understanding, "source": source,
-            "truth": _truth(scenario) if scenario and result["kind"] == "incident" else None,
-            "result": result, "evidence": evidence, "ontology_version": load_graph().version,
+            "truth": truth if result["kind"] == "incident" else None,
+            "result": result, "evidence": evidence, "ontology_version": inv.kg.version,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1)}
 
 

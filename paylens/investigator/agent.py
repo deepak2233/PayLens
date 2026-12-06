@@ -25,7 +25,7 @@ import time
 from datetime import datetime, timedelta
 from typing import Callable
 
-from paylens.investigator.hypotheses import materiality, score
+from paylens.investigator.hypotheses import calibration, materiality, score
 from paylens.investigator.tools import Scope, Toolbox
 from paylens.ontology.graph import KnowledgeGraph, load_graph
 from paylens.replay.incident import utc
@@ -121,24 +121,41 @@ class Investigator:
 
     def investigate_incident(self, sql, *, observed_through: datetime, scope: Scope, question: str = "",
                              focus: list[dict] | None = None) -> dict:
-        kg = self.kg
         started = time.perf_counter()
-        tools = Toolbox(sql, kg, observed_through)
+        tools = Toolbox(sql, self.kg, observed_through)
+        plan, serving = self.plan()
+        report, steps, material, material_reason = self._gather_fixed(tools, scope, serving)
+        return self.finish(tools, report, steps, material, material_reason, scope, focus, plan, started)
+
+    def plan(self) -> tuple[list[dict], dict[str, list[str]]]:
+        kg = self.kg
         hypotheses = [h.id for h in kg.instances("Hypothesis")]
         serving = {t: [h for h in hypotheses if t in kg.objects(h, "testedBy")] for t in _PLAN_ORDER}
-        plan = [{"tool": t, "label": kg.label(t), "serves": serving.get(t, [])} for t in _PLAN_ORDER]
+        return [{"tool": t, "label": kg.label(t), "serves": serving.get(t, [])} for t in _PLAN_ORDER], serving
 
+    def _gather_fixed(self, tools: Toolbox, scope: Scope, serving: dict) -> tuple[dict, dict, bool, str]:
+        """The v2 pipeline: run every planned tool in a fixed order."""
+        kg = self.kg
         report, cohort = tools.cohort_compare(scope, serving["tool:cohort_compare"])
-        material, material_reason = materiality(cohort["output"])
+        material, material_reason = materiality(cohort["output"], calibration(kg))
         steps = {"cohort_compare": cohort}
         if material:
+            hypotheses = [h.id for h in kg.instances("Hypothesis")]
             steps["decompose"] = tools.decompose(report, serving["tool:decompose"], cohort["index"])
             steps["timing_profile"] = tools.timing_profile(report, serving["tool:timing_profile"], cohort["index"])
             for dim in ("dim:bank", "dim:app_version"):
                 users = [h for h in hypotheses if dim in kg.objects(h, "localisedBy")]
                 steps[f"drill_down:{dim.split(':')[1]}"] = tools.drill_down(report, scope, dim, users)
             steps["decline_mix"] = tools.decline_mix(report, scope, serving["tool:decline_mix"])
-        ranked = score(kg, steps, material)
+        return report, steps, material, material_reason
+
+    def finish(self, tools: Toolbox, report: dict, steps: dict, material: bool, material_reason: str,
+               scope: Scope, focus: list[dict] | None, plan: list[dict], started: float,
+               ranked: list[dict] | None = None) -> dict:
+        """Score, localise, link changes, verify claims and build the answer."""
+        kg = self.kg
+        cohort = steps["cohort_compare"]
+        ranked = ranked if ranked is not None else score(kg, steps, material, calibration(kg))
         leading = next((h for h in ranked if h["status"] == "supported"), None)
 
         localisation = self._localise(leading, steps) if leading else {}
@@ -146,7 +163,8 @@ class Investigator:
         verdicts = self._link_changes(changes, leading, localisation, report) if material else []
         steps["change_scope"] = tools.change_scope(changes, verdicts, ["hyp:gateway_regression", "hyp:mix_shift",
                                                                        "hyp:delayed_confirmation",
-                                                                       "hyp:issuer_outage"], cohort["index"])
+                                                                       "hyp:issuer_outage", "hyp:app_release"],
+                                                   cohort["index"])
         steps["impact"] = tools.impact(report, scope, ["all"])
 
         claims = self._claims(steps, leading, localisation, material)
@@ -165,7 +183,7 @@ class Investigator:
             "summary": summary, "hypotheses": ranked, "localisation": localisation,
             "changes": verdicts, "impact": steps["impact"]["output"], "runbooks": runbooks,
             "claims": claims, "plan": plan, "steps": tools.steps, "scope": scope.as_dict(),
-            "focus": focus or [], "incident_report": report,
+            "focus": focus or [], "incident_report": report, "ontology_version": kg.version,
             "duration_ms": round((time.perf_counter() - started) * 1000, 1),
         }
 
@@ -174,11 +192,18 @@ class Investigator:
         kg, dec = self.kg, steps["decompose"]["output"]
         if leading["id"] == "hyp:issuer_outage":
             from paylens.investigator.hypotheses import bank_profile
-            prof = bank_profile(steps["drill_down:bank"]["output"])
+            prof = bank_profile(steps["drill_down:bank"]["output"], calibration(kg))
             bank = prof["entity"]
             return {"kind": "bank", "entity": bank, "label": kg.label(bank) if bank else prof["worst"],
                     "value": prof["worst"], "routes": kg.routes(bank=bank) if bank else [],
                     "gateways_affected": prof["gateways_affected"]}
+        if leading["id"] == "hyp:app_release":
+            version = leading.get("version")
+            return {"kind": "app_version", "entity": None, "label": f"App version {version}", "value": version,
+                    "routes": [r.id for r in kg.instances("Route")]}
+        if leading["id"] == "hyp:business_decline_surge":
+            return {"kind": "decline_class", "entity": "dclass:business", "label": "Business and customer declines",
+                    "value": steps["decline_mix"]["output"]["top_code"], "routes": []}
         if leading["id"] == "hyp:mix_shift":
             mover = min(dec["routes"], key=lambda r: r["mix_pp"])
             gw = kg.by_value("Gateway", mover["gateway"])
@@ -195,12 +220,12 @@ class Investigator:
         kg = self.kg
         rule = kg.nodes[leading["id"]].props["change_scope_rule"] if leading else "none"
         typical = set(kg.objects(leading["id"], "typicalChangeSource")) if leading else set()
-        onset = report["incident"]["onset_hour_utc"]
-        if report["incident"].get("onset_censored"):
+        onset, censored, where = self._onset_for(loc, report)
+        if censored:
             onset = None
         if onset:
             anchor = utc(datetime.fromisoformat(onset))
-            lo, hi, timing = anchor - CHANGE_LOOKBACK, anchor + timedelta(hours=1), f"onset {onset}:00 UTC"
+            lo, hi, timing = anchor - CHANGE_LOOKBACK, anchor + timedelta(hours=1), f"onset {onset}:00 UTC{where}"
         else:
             # No onset inside the cohort usually means the drop was already under
             # way when the cohort began, so look back a full day before it.
@@ -226,6 +251,11 @@ class Investigator:
                     ok = scope["routing"] and bool(set(scope["routes"]) & set(loc.get("routes", [])))
                     reasons.append("Routing service that controls the affected routes" if ok else
                                    f"{kg.label(scope['service'])} does not decide routing")
+                elif rule == "release":
+                    ok = kg.is_a(scope["service"], "ClientApp")
+                    reasons.append(f"{kg.label(scope['service'])} ships the client release that fails" if ok else
+                                   f"{kg.label(scope['service'])} is not a client app, so it cannot ship "
+                                   f"{loc.get('label')}")
                 elif rule == "bank":
                     ok = loc.get("entity") in scope["banks"]
                     reasons.append(f"Connects to {loc.get('label')}" if ok else
@@ -249,9 +279,29 @@ class Investigator:
                         "status": "linked" if linked else "rejected", "reasons": reasons})
         return sorted(out, key=lambda c: (c["status"] != "linked", c["deployed_at"]))
 
+    @staticmethod
+    def _onset_for(loc: dict, report: dict) -> tuple[str | None, bool, str]:
+        """Onset of the localised segment when there is one, else the overall onset.
+
+        A regression on one gateway is diluted in the overall hourly series,
+        so its onset is found hours late there; the route's own series is sharper.
+        """
+        incident = report["incident"]
+        overall = incident["onset_hour_utc"]
+        if loc.get("kind") == "gateway" and loc.get("value"):
+            found = sorted(o for key, o in (incident.get("segment_onsets") or {}).items()
+                           if o and key.split("|", 1)[1] == loc["value"])
+            # The earliest evidence of degradation wins: the route series when
+            # the overall one dilutes it, the overall one when it fires first.
+            if found and (overall is None or found[0] < overall):
+                return found[0], found[0] == incident.get("first_bucket"), f" on {loc['label']}"
+        return overall, bool(incident.get("onset_censored")), ""
+
     def _confidence(self, leading: dict | None, ranked: list[dict]) -> str:
         if leading is None:
             return "n/a"
+        if any(h["status"] == "pending" for h in ranked):
+            return "low"  # some hypotheses were never tested (step budget)
         rivals = [h for h in ranked if h["status"] == "supported" and h is not leading]
         if leading["score"] >= 0.75 and not rivals:
             return "high"
@@ -266,11 +316,13 @@ class Investigator:
             Claim("z", "Two-proportion z = {v}", c, ("z",), lambda v: f"{v:.2f}"),
             Claim("current_started", "{v} mature starts in the current cohort", c, ("current_started",), _int),
         ]
-        if material:
-            d, t = steps["decompose"], steps["timing_profile"]
+        if material and "decompose" in steps:
+            d = steps["decompose"]
+            claims += [Claim("within", "Within-route performance {v}", d, ("within_pp",), _pp),
+                       Claim("mix", "Routing mix {v}", d, ("mix_pp",), _pp)]
+        if material and "timing_profile" in steps:
+            t = steps["timing_profile"]
             claims += [
-                Claim("within", "Within-route performance {v}", d, ("within_pp",), _pp),
-                Claim("mix", "Routing mix {v}", d, ("mix_pp",), _pp),
                 Claim("settled_only_delta", "Settled-only success changed {v}", t, ("settled_only_delta_pp",), _pp),
                 Claim("late_terminals", "{v} terminals arrived after the SLA", t, ("late_terminals_current",), _int),
             ]
@@ -297,20 +349,23 @@ class Investigator:
             headline = "Material drop without an identified cause"
             narrative = f"{base}. No hypothesis in the ontology matched the evidence; escalate for manual review."
         else:
-            d, t = steps["decompose"]["output"], steps["timing_profile"]["output"]
+            d = steps["decompose"]["output"] if "decompose" in steps else {}
+            t = steps["timing_profile"]["output"] if "timing_profile" in steps else {}
             stories = {
-                "hyp:gateway_regression": f"{loc['label']} got worse: {d['top_within_pp']:+.2f} pp of within-route "
-                                          f"loss sits on its routes, spread across issuer banks.",
+                "hyp:gateway_regression": f"{loc['label']} got worse: {d.get('top_within_pp', 0):+.2f} pp of "
+                                          f"within-route loss sits on its routes, spread across issuer banks.",
                 "hyp:mix_shift": f"No route got worse. Traffic moved toward {loc['label']}, a below-average route, "
-                                 f"so routing mix explains {d['mix_pp']:+.2f} pp.",
-                "hyp:delayed_confirmation": f"Payments are confirming late, not failing: settled-only success moved "
-                                            f"only {t['settled_only_delta_pp']:+.2f} pp and "
-                                            f"{t['late_terminals_current']} confirmations arrived after the SLA.",
+                                 f"so routing mix explains {d.get('mix_pp', 0):+.2f} pp.",
+                "hyp:delayed_confirmation": (f"Payments are confirming late, not failing: settled-only success moved "
+                                             f"only {t['settled_only_delta_pp']:+.2f} pp and "
+                                             f"{t['late_terminals_current']} confirmations arrived after the SLA."
+                                             if t else "Payments are confirming late, not failing."),
                 "hyp:issuer_outage": f"{loc['label']} is failing on {len(loc.get('gateways_affected', []))} gateways "
                                      f"while other banks stay flat: an issuer outage, not a gateway problem.",
                 "hyp:business_decline_surge": "Business and customer declines rose while technical declines "
                                               "stayed flat; this is unlikely to be a platform incident.",
-                "hyp:app_release": "The loss is concentrated in one app version.",
+                "hyp:app_release": f"{loc.get('label', 'One app version')} is failing while other versions hold: "
+                                   f"a client release problem, not a gateway or bank problem.",
             }
             headline = leading["label"]
             narrative = f"{base}. {stories.get(leading['id'], '')}{change_txt}"

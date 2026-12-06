@@ -98,6 +98,81 @@ CHANGE_LOOKBACK = timedelta(hours=6)
 CHANGE_FETCH = timedelta(hours=24)
 
 
+def _onset(hourly: dict, lag: int) -> tuple[list, str | None]:
+    """Onset screening on matching relative hour buckets.
+
+    A bucket is flagged only when it has enough starts, a material gap and a
+    significant two-proportion z statistic. Two consecutive flagged hours
+    mark onset.
+    """
+    signals = []
+    for (period, bucket), counts in sorted(hourly.items()):
+        if period != "current":
+            continue
+        earlier = (datetime.fromisoformat(bucket) - timedelta(hours=lag)).strftime("%Y-%m-%dT%H")
+        before = hourly.get(("baseline", earlier))
+        flagged = False
+        if before and min(counts["started"], before["started"]) >= ONSET_MIN_STARTS:
+            gap = _rates(counts)["success_within_sla_pct"] - _rates(before)["success_within_sla_pct"]
+            z = _z(before["success_sla"], before["started"], counts["success_sla"], counts["started"])
+            flagged = gap <= -ONSET_MIN_GAP_PP and z is not None and z <= ONSET_Z
+        signals.append((bucket, flagged))
+    onset = None
+    for flagged, run in groupby(signals, key=lambda point: point[1]):
+        points = list(run)
+        if flagged and len(points) >= 2:
+            for (before, _), (after, _) in zip(points, points[1:]):
+                if datetime.fromisoformat(after) - datetime.fromisoformat(before) == timedelta(hours=1):
+                    onset = before
+                    break
+        if onset:
+            break
+    return signals, onset
+
+
+CHANGEPOINT_Z = -3.0
+
+
+def _changepoint(hourly: dict) -> str | None:
+    """Single change point on a sparse route series.
+
+    Hourly counts on one route are often too small for the hourly screen, so
+    pool instead: for every split hour k of the current cohort, compare the
+    starts from k onward with the baseline cohort plus the current hours
+    before k. The split with the most negative z is the onset if it clears
+    ``CHANGEPOINT_Z`` and a 5 pp gap, and keeps at least two hours after it.
+    """
+    base = [v for (p, _), v in hourly.items() if p == "baseline"]
+    cur = sorted(((b, v) for (p, b), v in hourly.items() if p == "current"), key=lambda item: item[0])
+    if len(cur) < 3 or not base:
+        return None
+    b_n = sum(v["started"] for v in base)
+    b_s = sum(v["success_sla"] for v in base)
+    best, best_z = None, CHANGEPOINT_Z
+    for k in range(1, len(cur) - 1):
+        pre_n = b_n + sum(v["started"] for _, v in cur[:k])
+        pre_s = b_s + sum(v["success_sla"] for _, v in cur[:k])
+        post_n = sum(v["started"] for _, v in cur[k:])
+        post_s = sum(v["success_sla"] for _, v in cur[k:])
+        if min(pre_n, post_n) < ONSET_MIN_STARTS:
+            continue
+        z = _z(pre_s, pre_n, post_s, post_n)
+        gap = 100 * (post_s / post_n - pre_s / pre_n)
+        if z is not None and z < best_z and gap <= -ONSET_MIN_GAP_PP:
+            best, best_z = k, z
+
+    def degraded(rows) -> bool:
+        n, s = sum(v["started"] for _, v in rows), sum(v["success_sla"] for _, v in rows)
+        z = _z(b_s, b_n, s, n) if n >= ONSET_MIN_STARTS else None
+        return z is not None and z <= ONSET_Z and 100 * (s / n - b_s / b_n) <= -ONSET_MIN_GAP_PP
+
+    # If the hours before the split are already worse than the baseline, the
+    # drop predates the cohort: report the first bucket so it reads as censored.
+    if best is not None:
+        return cur[0][0] if degraded(cur[:best]) else cur[best][0]
+    return cur[0][0] if degraded(cur) else None
+
+
 def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_hours: int,
                    outcome_minutes: int, method: str | None, baseline_lag_hours: int | None = None) -> dict:
     """Compare a mature current cohort with a baseline cohort of equal duration.
@@ -125,15 +200,18 @@ def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_h
     cohorts = ("baseline", "current", "recent")
     periods = {p: dict.fromkeys(_FIELDS, 0) for p in cohorts}
     hourly = defaultdict(lambda: dict.fromkeys(_FIELDS, 0))
+    seg_hourly = defaultdict(lambda: defaultdict(lambda: dict.fromkeys(_FIELDS, 0)))
     groups = defaultdict(lambda: {p: dict.fromkeys(_FIELDS, 0) for p in ("baseline", "current")})
     for row in rows:
         period = row["period"]
         hour = hourly[period, row["bucket"]]
         segment = groups[row["method"], row["gateway"]].get(period)
+        seg_hour = seg_hourly[row["method"], row["gateway"]][period, row["bucket"]]
         for field in _FIELDS:
             count = row[field]
             periods[period][field] += count
             hour[field] += count
+            seg_hour[field] += count
             if segment is not None:
                 segment[field] += count
     baseline, current = (_rates(periods[p]) for p in ("baseline", "current"))
@@ -142,31 +220,10 @@ def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_h
     delta = (current["success_within_sla_pct"] - baseline["success_within_sla_pct"]
              if attribution is not None else None)
     top = ranked[0] if ranked and ranked[0]["impact_pp"] < 0 else None
-    # Onset screening on matching relative hour buckets: a bucket is flagged
-    # only when it has enough starts, a material gap and a significant
-    # two-proportion z statistic. Two consecutive flagged hours mark onset.
-    signals = []
-    for (period, bucket), counts in sorted(hourly.items()):
-        if period != "current":
-            continue
-        earlier = (datetime.fromisoformat(bucket) - timedelta(hours=lag)).strftime("%Y-%m-%dT%H")
-        before = hourly.get(("baseline", earlier))
-        flagged = False
-        if before and min(counts["started"], before["started"]) >= ONSET_MIN_STARTS:
-            gap = _rates(counts)["success_within_sla_pct"] - _rates(before)["success_within_sla_pct"]
-            z = _z(before["success_sla"], before["started"], counts["success_sla"], counts["started"])
-            flagged = gap <= -ONSET_MIN_GAP_PP and z is not None and z <= ONSET_Z
-        signals.append((bucket, flagged))
-    onset = None
-    for flagged, run in groupby(signals, key=lambda point: point[1]):
-        points = list(run)
-        if flagged and len(points) >= 2:
-            for (before, _), (after, _) in zip(points, points[1:]):
-                if datetime.fromisoformat(after) - datetime.fromisoformat(before) == timedelta(hours=1):
-                    onset = before
-                    break
-        if onset:
-            break
+    signals, onset = _onset(hourly, lag)
+    # The same screen per route: a regression on one route is diluted in the
+    # overall series, so its onset is found later there than on the route.
+    segment_onsets = {f"{m}|{g}": _changepoint(series) for (m, g), series in seg_hourly.items()}
 
     changes = query(sql, "deployments_in_window", {
         "baseline_start": current_start - CHANGE_FETCH, "window_end": mature_end,
@@ -204,6 +261,7 @@ def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_h
         "hourly": [{"cohort": p, "hour": bucket, **_rates(v)}
                    for (p, bucket), v in sorted(hourly.items()) if p != "recent"],
         "incident": {"onset_hour_utc": onset, "onset_censored": censored, "nearby_changes": related,
+                     "segment_onsets": segment_onsets, "first_bucket": first_bucket,
                      "largest_loss": top,
                      "changes_in_window": [{**c, "deployed_at": utc(datetime.fromisoformat(c["deployed_at"])
                                                                    if isinstance(c["deployed_at"], str)

@@ -183,6 +183,48 @@ class Investigation(Base):
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class OntologyRevision(Base):
+    """An approved ontology version. The newest row is the live ontology."""
+    __tablename__ = "ontology_revisions"
+
+    version: Mapped[str] = mapped_column(String(20), primary_key=True)
+    spec: Mapped[dict] = mapped_column(JSON)
+    parent_version: Mapped[str] = mapped_column(String(20))
+    proposal_id: Mapped[str] = mapped_column(String(64))
+    approved_by: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True)
+
+
+class OntologyProposalRecord(Base):
+    """A change the curator agent proposed; a person approves or rejects it."""
+    __tablename__ = "ontology_proposals"
+
+    proposal_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    base_version: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="pending", index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    source_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AgentFeedback(Base):
+    """A reviewer's label for an investigation: the shadow-mode ground truth."""
+    __tablename__ = "agent_feedback"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    run_id: Mapped[str] = mapped_column(String(64), index=True)
+    agent_verdict: Mapped[str] = mapped_column(String(60))
+    correct_cause: Mapped[str] = mapped_column(String(60))
+    correct_change: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    agrees: Mapped[bool] = mapped_column(Boolean)
+    reviewer: Mapped[str] = mapped_column(String(80))
+    note: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
 Index("ix_attempts_started_method_gateway", PaymentAttempt.started_at, PaymentAttempt.method, PaymentAttempt.gateway)
 Index("ix_attempts_last_event", PaymentAttempt.last_event_at)  # serves data_horizon()
 Index("ix_events_attempt_ts", PaymentEventRecord.attempt_id, PaymentEventRecord.ts)

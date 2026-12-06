@@ -1,0 +1,14 @@
+{
+  "source": "Simulated service-catalogue (CMDB) export. In production this file is replaced by the catalogue API.",
+  "exported_at": "2026-11-20T00:00:00+00:00",
+  "services": [
+    {"name": "gateway adapter", "owner": "payments-platform", "serves_gateways": ["Gateway A", "Gateway B", "Gateway C", "Gateway D"]},
+    {"name": "confirmation worker", "owner": "payments-platform", "serves_gateways": ["Gateway A", "Gateway B"], "serves_rails": ["upi"]},
+    {"name": "routing engine", "owner": "payments-routing", "kind": "RoutingService", "serves_rails": ["upi", "card"]},
+    {"name": "upi collect service", "owner": "upi-platform", "aliases": ["upi collect", "collect service", "upi-collect"], "serves_gateways": ["Gateway D"], "serves_rails": ["upi"]},
+    {"name": "checkout app", "owner": "checkout-experience", "kind": "ClientApp", "serves_rails": ["upi", "card"]}
+  ],
+  "gateways": [
+    {"name": "Gateway D", "aliases": ["gateway d", "gw d", "gw-d"], "rails": ["upi"], "onboarded": "2026-11-01"}
+  ]
+}

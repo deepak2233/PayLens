@@ -1,0 +1,1681 @@
+{
+ "ontology_version": "2.1.0",
+ "seeds": 3,
+ "kinds": [
+  "gateway",
+  "mix",
+  "delay",
+  "bank",
+  "business",
+  "release",
+  "compound",
+  "drift",
+  "steady"
+ ],
+ "modes": [
+  "fixed",
+  "agentic",
+  "curated"
+ ],
+ "calibration": {
+  "material_drop_pp": 2.0,
+  "material_z": -1.96,
+  "mix_share": 0.5,
+  "gateway_concentration": 0.7,
+  "bank_drop_pp": 10.0,
+  "bank_min_starts": 15,
+  "other_banks_flat_pp": 4.0,
+  "hidden_delay_pp": 3.0,
+  "no_terminal_rise_pp": 2.0,
+  "business_rise_pp": 1.0,
+  "technical_flat_pp": 0.5,
+  "release_drop_pp": 10.0,
+  "release_min_starts": 30,
+  "residual_drop_pp": 2.0
+ },
+ "summary": {
+  "fixed": {
+   "cases": 27,
+   "cause_accuracy": 0.8148148148148148,
+   "localisation_accuracy": 0.8333333333333334,
+   "change_recall": 0.7894736842105263,
+   "change_precision": 1.0,
+   "false_alarm_rate": 0.0,
+   "mean_queries": 6.555555555555555,
+   "p50_ms": 3044.1,
+   "by_kind": {
+    "bank": 1.0,
+    "business": 0.6666666666666666,
+    "compound": 0.0,
+    "delay": 1.0,
+    "drift": 0.6666666666666666,
+    "gateway": 1.0,
+    "mix": 1.0,
+    "release": 1.0,
+    "steady": 1.0
+   }
+  },
+  "agentic": {
+   "cases": 27,
+   "cause_accuracy": 0.9259259259259259,
+   "localisation_accuracy": 0.9583333333333334,
+   "change_recall": 0.8421052631578947,
+   "change_precision": 1.0,
+   "false_alarm_rate": 0.0,
+   "mean_queries": 6.555555555555555,
+   "p50_ms": 800.7,
+   "by_kind": {
+    "bank": 1.0,
+    "business": 0.6666666666666666,
+    "compound": 1.0,
+    "delay": 1.0,
+    "drift": 0.6666666666666666,
+    "gateway": 1.0,
+    "mix": 1.0,
+    "release": 1.0,
+    "steady": 1.0
+   }
+  },
+  "curated": {
+   "cases": 27,
+   "cause_accuracy": 0.9259259259259259,
+   "localisation_accuracy": 0.9583333333333334,
+   "change_recall": 0.9473684210526315,
+   "change_precision": 1.0,
+   "false_alarm_rate": 0.0,
+   "mean_queries": 6.62962962962963,
+   "p50_ms": 822.6,
+   "by_kind": {
+    "bank": 1.0,
+    "business": 0.6666666666666666,
+    "compound": 1.0,
+    "delay": 1.0,
+    "drift": 0.6666666666666666,
+    "gateway": 1.0,
+    "mix": 1.0,
+    "release": 1.0,
+    "steady": 1.0
+   }
+  }
+ },
+ "cases": [
+  {
+   "case": "gateway-0",
+   "kind": "gateway",
+   "seed": 0,
+   "truth": {
+    "case": "gateway-0",
+    "kind": "gateway",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway C",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G000",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T09:15:00+00:00",
+    "severity": 0.749
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3168.9
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 823.4
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 824.0,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "gateway-1",
+   "kind": "gateway",
+   "seed": 1,
+   "truth": {
+    "case": "gateway-1",
+    "kind": "gateway",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway A",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G001",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T07:45:00+00:00",
+    "severity": 0.725
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3079.6
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 840.6
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 798.7,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "gateway-2",
+   "kind": "gateway",
+   "seed": 2,
+   "truth": {
+    "case": "gateway-2",
+    "kind": "gateway",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway A",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G002",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T13:15:00+00:00",
+    "severity": 0.95
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3042.3
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 865.6
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 1046.7,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "mix-0",
+   "kind": "mix",
+   "seed": 0,
+   "truth": {
+    "case": "mix-0",
+    "kind": "mix",
+    "cause": "hyp:mix_shift",
+    "gateway": "Gateway A",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-M000",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T13:30:00+00:00",
+    "severity": 0.955
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 2988.1
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 798.0
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 794.2,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "mix-1",
+   "kind": "mix",
+   "seed": 1,
+   "truth": {
+    "case": "mix-1",
+    "kind": "mix",
+    "cause": "hyp:mix_shift",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-M001",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T12:45:00+00:00",
+    "severity": 1.29
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3045.6
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 802.7
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 842.4,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "mix-2",
+   "kind": "mix",
+   "seed": 2,
+   "truth": {
+    "case": "mix-2",
+    "kind": "mix",
+    "cause": "hyp:mix_shift",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-M002",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T12:15:00+00:00",
+    "severity": 1.291
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3054.4
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 837.0
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-M002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:mix_shift",
+     "secondary": [],
+     "queries": 7,
+     "ms": 790.1,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "delay-0",
+   "kind": "delay",
+   "seed": 0,
+   "truth": {
+    "case": "delay-0",
+    "kind": "delay",
+    "cause": "hyp:delayed_confirmation",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-D000",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T11:00:00+00:00",
+    "severity": 0.83
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3044.1
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 785.9
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 822.6,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "delay-1",
+   "kind": "delay",
+   "seed": 1,
+   "truth": {
+    "case": "delay-1",
+    "kind": "delay",
+    "cause": "hyp:delayed_confirmation",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-D001",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T12:45:00+00:00",
+    "severity": 0.732
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3063.0
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 855.7
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 783.1,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "delay-2",
+   "kind": "delay",
+   "seed": 2,
+   "truth": {
+    "case": "delay-2",
+    "kind": "delay",
+    "cause": "hyp:delayed_confirmation",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-D002",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T07:15:00+00:00",
+    "severity": 0.721
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3058.2
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 786.6
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-D002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:delayed_confirmation",
+     "secondary": [],
+     "queries": 7,
+     "ms": 788.7,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "bank-0",
+   "kind": "bank",
+   "seed": 0,
+   "truth": {
+    "case": "bank-0",
+    "kind": "bank",
+    "cause": "hyp:issuer_outage",
+    "gateway": null,
+    "bank": "SBI",
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T05:45:00+00:00",
+    "severity": 1.207
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 2975.5
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 854.3
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 832.0,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "bank-1",
+   "kind": "bank",
+   "seed": 1,
+   "truth": {
+    "case": "bank-1",
+    "kind": "bank",
+    "cause": "hyp:issuer_outage",
+    "gateway": null,
+    "bank": "ICICI",
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T15:45:00+00:00",
+    "severity": 0.864
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3098.0
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 799.0
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 827.5,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "bank-2",
+   "kind": "bank",
+   "seed": 2,
+   "truth": {
+    "case": "bank-2",
+    "kind": "bank",
+    "cause": "hyp:issuer_outage",
+    "gateway": null,
+    "bank": "HDFC",
+    "version": null,
+    "change_id": "CHG-I002",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T09:45:00+00:00",
+    "severity": 0.776
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-I002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3025.0
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-I002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 860.1
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-I002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [],
+     "queries": 7,
+     "ms": 844.2,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "business-0",
+   "kind": "business",
+   "seed": 0,
+   "truth": {
+    "case": "business-0",
+    "kind": "business",
+    "cause": "hyp:business_decline_surge",
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T11:30:00+00:00",
+    "severity": 0.834
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 2983.2
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 789.8
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 801.1,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "business-1",
+   "kind": "business",
+   "seed": 1,
+   "truth": {
+    "case": "business-1",
+    "kind": "business",
+    "cause": "hyp:business_decline_surge",
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T14:30:00+00:00",
+    "severity": 0.943
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": false,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 2412.1
+    },
+    "agentic": {
+     "cause_ok": false,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 266.4
+    },
+    "curated": {
+     "cause_ok": false,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 267.4,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "business-2",
+   "kind": "business",
+   "seed": 2,
+   "truth": {
+    "case": "business-2",
+    "kind": "business",
+    "cause": "hyp:business_decline_surge",
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T13:45:00+00:00",
+    "severity": 1.086
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3192.5
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 800.7
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 827.6,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "release-0",
+   "kind": "release",
+   "seed": 0,
+   "truth": {
+    "case": "release-0",
+    "kind": "release",
+    "cause": "hyp:app_release",
+    "gateway": null,
+    "bank": null,
+    "version": "4.1.0",
+    "change_id": "CHG-R000",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T11:00:00+00:00",
+    "severity": 1.234
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3025.2
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 807.1
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 827.4,
+     "proposals_applied": 1
+    }
+   }
+  },
+  {
+   "case": "release-1",
+   "kind": "release",
+   "seed": 1,
+   "truth": {
+    "case": "release-1",
+    "kind": "release",
+    "cause": "hyp:app_release",
+    "gateway": null,
+    "bank": null,
+    "version": "4.1.0",
+    "change_id": "CHG-R001",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T15:30:00+00:00",
+    "severity": 1.113
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3197.1
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 799.2
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 826.9,
+     "proposals_applied": 1
+    }
+   }
+  },
+  {
+   "case": "release-2",
+   "kind": "release",
+   "seed": 2,
+   "truth": {
+    "case": "release-2",
+    "kind": "release",
+    "cause": "hyp:app_release",
+    "gateway": null,
+    "bank": null,
+    "version": "4.1.0",
+    "change_id": "CHG-R002",
+    "secondary": null,
+    "requires_curation": false,
+    "onset": "2026-11-19T13:15:00+00:00",
+    "severity": 1.21
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3157.0
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 795.3
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-R002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:app_release",
+     "secondary": [],
+     "queries": 7,
+     "ms": 936.4,
+     "proposals_applied": 1
+    }
+   }
+  },
+  {
+   "case": "compound-0",
+   "kind": "compound",
+   "seed": 0,
+   "truth": {
+    "case": "compound-0",
+    "kind": "compound",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G000",
+    "secondary": {
+     "cause": "hyp:issuer_outage",
+     "bank": "HDFC"
+    },
+    "requires_curation": false,
+    "onset": "2026-11-19T07:00:00+00:00",
+    "severity": 1.145
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3168.0
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [
+      "hyp:issuer_outage"
+     ],
+     "queries": 7,
+     "ms": 796.9
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [
+      "hyp:issuer_outage"
+     ],
+     "queries": 7,
+     "ms": 846.0,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "compound-1",
+   "kind": "compound",
+   "seed": 1,
+   "truth": {
+    "case": "compound-1",
+    "kind": "compound",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G001",
+    "secondary": {
+     "cause": "hyp:issuer_outage",
+     "bank": "HDFC"
+    },
+    "requires_curation": false,
+    "onset": "2026-11-19T13:00:00+00:00",
+    "severity": 1.161
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "unexplained",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3086.5
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [
+      "hyp:gateway_regression"
+     ],
+     "queries": 7,
+     "ms": 851.0
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:issuer_outage",
+     "secondary": [
+      "hyp:gateway_regression"
+     ],
+     "queries": 7,
+     "ms": 877.9,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "compound-2",
+   "kind": "compound",
+   "seed": 2,
+   "truth": {
+    "case": "compound-2",
+    "kind": "compound",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway B",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-G002",
+    "secondary": {
+     "cause": "hyp:issuer_outage",
+     "bank": "HDFC"
+    },
+    "requires_curation": false,
+    "onset": "2026-11-19T08:30:00+00:00",
+    "severity": 0.758
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3008.8
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [
+      "hyp:issuer_outage"
+     ],
+     "queries": 7,
+     "ms": 804.8
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-G002"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [
+      "hyp:issuer_outage"
+     ],
+     "queries": 7,
+     "ms": 809.2,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "drift-0",
+   "kind": "drift",
+   "seed": 0,
+   "truth": {
+    "case": "drift-0",
+    "kind": "drift",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway D",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-N000",
+    "secondary": null,
+    "requires_curation": true,
+    "onset": "2026-11-19T14:00:00+00:00",
+    "severity": 1.144
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3025.7
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 787.7
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-N000"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 812.9,
+     "proposals_applied": 4
+    }
+   }
+  },
+  {
+   "case": "drift-1",
+   "kind": "drift",
+   "seed": 1,
+   "truth": {
+    "case": "drift-1",
+    "kind": "drift",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway D",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-N001",
+    "secondary": null,
+    "requires_curation": true,
+    "onset": "2026-11-19T09:30:00+00:00",
+    "severity": 1.137
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3114.7
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 868.1
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [
+      "CHG-N001"
+     ],
+     "false_alarm": false,
+     "verdict": "hyp:gateway_regression",
+     "secondary": [],
+     "queries": 7,
+     "ms": 798.8,
+     "proposals_applied": 4
+    }
+   }
+  },
+  {
+   "case": "drift-2",
+   "kind": "drift",
+   "seed": 2,
+   "truth": {
+    "case": "drift-2",
+    "kind": "drift",
+    "cause": "hyp:gateway_regression",
+    "gateway": "Gateway D",
+    "bank": null,
+    "version": null,
+    "change_id": "CHG-N002",
+    "secondary": null,
+    "requires_curation": true,
+    "onset": "2026-11-19T14:00:00+00:00",
+    "severity": 1.295
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 3032.8
+    },
+    "agentic": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "hyp:business_decline_surge",
+     "secondary": [],
+     "queries": 7,
+     "ms": 842.9
+    },
+    "curated": {
+     "cause_ok": false,
+     "loc_ok": false,
+     "change_ok": false,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "unexplained",
+     "secondary": [],
+     "queries": 9,
+     "ms": 1332.2,
+     "proposals_applied": 4
+    }
+   }
+  },
+  {
+   "case": "steady-0",
+   "kind": "steady",
+   "seed": 0,
+   "truth": {
+    "case": "steady-0",
+    "kind": "steady",
+    "cause": null,
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": null,
+    "severity": 0.807
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 2396.7
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 266.4
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 321.2,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "steady-1",
+   "kind": "steady",
+   "seed": 1,
+   "truth": {
+    "case": "steady-1",
+    "kind": "steady",
+    "cause": null,
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": null,
+    "severity": 0.876
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 2442.9
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 267.6
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 267.0,
+     "proposals_applied": 0
+    }
+   }
+  },
+  {
+   "case": "steady-2",
+   "kind": "steady",
+   "seed": 2,
+   "truth": {
+    "case": "steady-2",
+    "kind": "steady",
+    "cause": null,
+    "gateway": null,
+    "bank": null,
+    "version": null,
+    "change_id": null,
+    "secondary": null,
+    "requires_curation": false,
+    "onset": null,
+    "severity": 1.079
+   },
+   "modes": {
+    "fixed": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 2502.2
+    },
+    "agentic": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 267.6
+    },
+    "curated": {
+     "cause_ok": true,
+     "loc_ok": true,
+     "change_ok": true,
+     "linked": [],
+     "false_alarm": false,
+     "verdict": "no_material_degradation",
+     "secondary": [],
+     "queries": 4,
+     "ms": 266.9,
+     "proposals_applied": 0
+    }
+   }
+  }
+ ],
+ "generated_at": "2026-12-06T18:30:06+00:00"
+}

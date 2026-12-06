@@ -65,8 +65,24 @@ class Toolbox:
             "baseline_started": b["started"], "current_started": c["started"],
             "baseline_lag_hours": report["baseline_lag_hours"], "onset_hour_utc": report["incident"]["onset_hour_utc"],
             "excluded_without_start": report["excluded_without_start"],
+            "routes": sorted((self._route_change(seg) for seg in report["segments"]),
+                             key=lambda r: r["z"] if r["z"] is not None else 0),
         }
         return report, self._record("cohort_compare", "Compare mature cohorts at the same SLA", serves, start, output)
+
+    def _route_change(self, seg: dict) -> dict:
+        """Two-proportion test for one route, so a local incident is not averaged away."""
+        b, c = seg["baseline"], seg["current"]
+        nb, nc, sb, sc = b["started"], c["started"], b["success_sla"], c["success_sla"]
+        z = None
+        if nb and nc:
+            pooled = (sb + sc) / (nb + nc)
+            se = (pooled * (1 - pooled) * (1 / nb + 1 / nc)) ** 0.5
+            z = (sc / nc - sb / nb) / se if se else None
+        delta = (100 * sc / nc - 100 * sb / nb) if nb and nc else None
+        return {"route": self.kg.route_for(seg["method"], seg["gateway"]), "method": seg["method"],
+                "gateway": seg["gateway"], "baseline_started": nb, "current_started": nc,
+                "delta_pp": delta, "z": z}
 
     def decompose(self, report: dict, serves: list[str], cohort_step: int) -> dict:
         by_gateway: dict[str, dict] = {}

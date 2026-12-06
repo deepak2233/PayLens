@@ -357,9 +357,10 @@ const pValue = (p) => p == null ? "—" : p < 0.001 ? "p < 0.001" : "p = " + Num
 const words = (value) => String(value ?? "").replaceAll("_", " ");
 const money = (value) => value == null ? "—" : "₹" + number.format(Math.round(value));
 const statusPill = { supported: "pass", explained: "pending", refuted: "muted", untestable: "pending",
-  not_required: "muted", linked: "pass", rejected: "muted" };
+  not_required: "muted", linked: "pass", rejected: "muted", pending: "pending" };
 const statusText = { supported: "Supported", explained: "Explained by another cause", refuted: "Refuted",
-  untestable: "Not testable", not_required: "Not required", linked: "Linked", rejected: "Rejected" };
+  untestable: "Not testable", not_required: "Not required", linked: "Linked", rejected: "Rejected",
+  pending: "Pending (budget)" };
 const scopeChips = (s) => [`${s.window_hours} h cohort`, `${s.outcome_minutes} min SLA`,
   s.method ? `${s.method.toUpperCase()} only` : "All rails",
   s.baseline_lag_hours === s.window_hours ? "Previous window baseline" :
@@ -479,16 +480,157 @@ function renderDescribe(data) {
       </section>`).join("")}</div>`;
 }
 
+// ------------------------------------------------------------ agentic layer
+const traceKind = { observe: "Observe", act: "Act", reflect: "Reflect", explore: "Explore", stop: "Stop" };
+
+function changeLine(ch) {
+  return `<div class="change ${ch.status}"><div class="measure"><strong>${escapeHtml(ch.change_id)} · ${escapeHtml(ch.service)}</strong>
+    <span class="pill ${statusPill[ch.status] ?? "muted"}">${escapeHtml(statusText[ch.status] ?? ch.status)}</span></div>
+    <ul class="reasons">${(ch.reasons ?? []).map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>`;
+}
+
+function proposalCard(p) {
+  const v = p.validation ?? {};
+  const badge = !p.ops?.length ? '<span class="pill pending">Needs an engineer</span>' :
+    v.valid ? `<span class="pill pass">Valid · ${v.competency_passed}/${v.competency_total} CQs</span>` : '<span class="pill fail">Fails validation</span>';
+  const ops = (p.ops ?? []).map((o) => o.op === "add_individual" ? `+ ${o.individual.type} ${o.individual.id}` :
+    o.op === "add_link" ? `+ ${o.subject} ${o.predicate} ${o.object}` : `+ alias “${o.alias}” → ${o.subject}`);
+  const problems = [...(v.violations ?? []).map((x) => x.message), ...(v.competency_failed ?? []).map((x) => "Fails " + x)];
+  return `<li class="proposal"><div class="hyp-head"><strong>${escapeHtml(p.title)}</strong>${badge}</div>
+    <p class="sig">${escapeHtml(p.rationale)}</p>
+    <small class="meta">${escapeHtml(p.id)} · source ${escapeHtml(p.source)} · ${escapeHtml(p.confidence)} confidence${p.requires?.length ? " · after " + escapeHtml(p.requires.join(", ")) : ""}</small>
+    ${ops.length ? `<pre class="ops">${escapeHtml(ops.join("\n"))}</pre>` : ""}
+    ${problems.length ? `<ul class="reasons">${problems.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` : ""}</li>`;
+}
+
+function renderAgentPanels(data) {
+  const r = data.result, a = r.agent;
+  if (!a) return "";
+  const trace = a.trace.map((t) => `<li class="trace ${t.kind}"><span class="pill ${t.kind === "act" ? "" : t.kind === "reflect" ? "pass" : "muted"}">${escapeHtml(traceKind[t.kind] ?? t.kind)}</span>
+      <div><strong>${escapeHtml(t.label ?? t.action)}</strong>
+      ${t.thought ? `<small>${escapeHtml(t.thought)}</small>` : ""}
+      ${t.observation ? `<small class="obs">→ ${escapeHtml(t.observation)}</small>` : ""}
+      <small class="meta">decided by ${escapeHtml(t.decided_by ?? "rule")}${t.queries ? " · " + integer(t.queries) + " queries" : ""}</small></div></li>`).join("");
+  const secondary = (r.secondary_causes ?? []).map((s) => `<div class="signal"><strong>${escapeHtml(s.label)} · ${escapeHtml(s.localisation?.label)}</strong>
+      <small>${escapeHtml(s.narrative)}</small></div>${(s.changes ?? []).filter((c) => c.status === "linked").map(changeLine).join("")}`).join("");
+  const findings = (r.findings ?? []).map((f) => `<li>${escapeHtml(f.candidate_hypothesis ?? `${f.value} carries ${fraction(f.share_of_loss)} of the loss`)}</li>`).join("");
+  const gaps = r.ontology_gaps ?? {};
+  const gapItems = [...(gaps.gateways ?? []).map((g) => `Gateway “${g.gateway}” carries ${percent(g.current_share_pct, 1)} of starts`),
+    ...(gaps.banks ?? []).map((b) => `Issuer bank “${b.bank ?? b.value}” is not in the ontology`),
+    ...(gaps.decline_codes ?? []).map((c) => `Decline code ${c.code} has no class`),
+    ...(gaps.services ?? []).map((s) => `Service “${s.service}” (${s.change_id}) is not in the ontology`),
+    ...(gaps.app_versions ?? []).map((v) => `App version ${v.version ?? v.value ?? ""} has no release record`)];
+  const proposals = data.proposals ?? [];
+  return `<div class="grid equal">
+      <section class="panel"><h2>Agent trace</h2>
+        <p class="panel-description">${escapeHtml(a.policy)} policy · ${escapeHtml(a.reasoner)} reasoner · ${integer(a.actions_taken)} of ${integer(a.budget)} actions · ${integer(a.queries)} governed queries${a.stopped ? " · stopped: " + escapeHtml(a.stopped) : ""}</p>
+        <ol class="agent-trace">${trace}</ol></section>
+      <div class="stack">
+        <section class="panel"><h2>Other causes found</h2>${secondary || '<p class="empty">After removing the primary cause, nothing else is left unexplained.</p>'}</section>
+        ${findings ? `<section class="panel"><h2>Exploration findings</h2><ul class="reasons">${findings}</ul></section>` : ""}
+        <section class="panel"><h2>What the ontology does not know</h2>${gapItems.length ? `<ul class="reasons">${gapItems.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>` : '<p class="empty">Every gateway, bank, decline code and changed service in the data is in the ontology.</p>'}</section>
+      </div>
+    </div>
+    ${proposals.length ? `<section class="panel"><h2>Curator proposals</h2>
+      <p class="panel-description">Nothing changes until a reviewer approves. On the live feed each approval writes a new ontology version; try the what-if re-run in the Agent lab.</p>
+      <ul class="hyps">${proposals.map(proposalCard).join("")}</ul></section>` : ""}`;
+}
+
 function renderInvestigation(data, target) {
   const body = { incident: renderIncidentDiagnosis, experiment: renderExperimentAnswer, describe: renderDescribe }[data.result.kind](data);
-  target.innerHTML = summaryPanel(data) + understandingPanel(data) + body;
+  target.innerHTML = summaryPanel(data) + understandingPanel(data) + body + renderAgentPanels(data);
 }
 
 function investigate() {
   const form = byId("ask");
-  const params = new URLSearchParams({ question: form.elements.question.value.trim() || "Why did payment success drop?",
-    scenario: form.elements.scenario.value });
-  return load("investigate", "/api/v2/investigate?" + params.toString(), {}, renderInvestigation);
+  const choice = form.elements.scenario.value;
+  if (choice.startsWith("case:")) form.elements.engine.value = "agent";
+  const agent = form.elements.engine.value === "agent";
+  const params = new URLSearchParams({ question: form.elements.question.value.trim() || "Why did payment success drop?" });
+  if (choice.startsWith("case:")) params.set("case", choice.slice(5));
+  else params.set("scenario", choice);
+  return load("investigate", (agent ? "/api/v2/agent/investigate?" : "/api/v2/investigate?") + params.toString(), {}, renderInvestigation);
+}
+
+const fraction = (v) => v == null ? "—" : (v * 100).toFixed(1) + "%";
+const MODE_LABELS = { fixed: "Fixed pipeline (v2)", agentic: "Agent", curated: "Agent + approved proposals" };
+const READINESS = [
+  ["done", "Governed SQL only: every query is an approved template with bound parameters and recorded evidence"],
+  ["done", "Bounded agent loop with a step budget, early stop and a full decision trace"],
+  ["done", "Model use is optional, constrained to ontology ids by JSON schema and falls back to the heuristic policy"],
+  ["done", "Thresholds live in the ontology's calibration block and are swept by the backtest"],
+  ["done", "Ontology changes are proposals: validated by shapes and competency questions, approved by a reviewer, versioned"],
+  ["done", "Shadow mode: reviewers label live runs; the agent becomes assistive only after 50 labels at 90% agreement"],
+  ["done", "Prometheus metrics for runs, actions, queries, fallbacks and latency"],
+  ["todo", "Backtest on your own labelled incidents, not only simulated ones"],
+  ["todo", "Connect the real change feed and service catalogue (CMDB) instead of the bundled sample"],
+  ["todo", "Replace the shared bearer token with SSO and per-role access for reviewers"],
+  ["todo", "Alert on the metrics and load-test the governed queries on your PostgreSQL store"],
+];
+
+function renderAgentLab(status, report) {
+  const s = report.summary, modes = report.modes;
+  const metricRows = [["Right cause", "cause_accuracy"], ["Right place", "localisation_accuracy"], ["Right change linked", "change_recall"],
+    ["Linked changes that are right", "change_precision"], ["False alarms on the control", "false_alarm_rate"]];
+  const kinds = Object.keys(s[modes[0]].by_kind);
+  const best = s.curated ?? s.agentic;
+  return `<div class="stats">
+      ${stat("Right cause (agent)", fraction(s.agentic?.cause_accuracy), "Fixed pipeline " + fraction(s.fixed?.cause_accuracy), "gain")}
+      ${stat("Right change linked", fraction(best.change_recall), "After approved proposals · fixed " + fraction(s.fixed?.change_recall), "gain")}
+      ${stat("False alarms", fraction(s.agentic?.false_alarm_rate), "On no-incident controls")}
+      ${stat("Engine", status.policy + " policy", (status.llm_enabled ? "Model " + status.model : "No model configured") + " · ontology " + status.ontology_version, "text")}
+    </div>
+    <div class="grid equal">
+      <section class="panel"><h2>Backtest scorecard</h2>
+        <p class="panel-description">${integer(s[modes[0]].cases)} simulated cases (${integer(report.seeds)} seeds × ${integer(report.kinds.length)} kinds) with known causes, places and changes · ontology ${escapeHtml(report.ontology_version)}</p>
+        ${table(["Metric", ...modes.map((m) => MODE_LABELS[m] ?? m)], [...metricRows.map(([label, key]) => [label, ...modes.map((m) => fraction(s[m][key]))]),
+          ["Governed queries per case", ...modes.map((m) => s[m].mean_queries?.toFixed(1) ?? "—")]], modes.map((_, i) => i + 1), "Backtest scorecard")}</section>
+      <section class="panel"><h2>Right cause by incident kind</h2>
+        ${table(["Kind", ...modes.map((m) => MODE_LABELS[m] ?? m)], kinds.map((k) => [words(k), ...modes.map((m) => fraction(s[m].by_kind[k]))]), modes.map((_, i) => i + 1), "Accuracy by kind")}</section>
+    </div>
+    <section class="panel"><h2>Production readiness</h2><ul class="checklist">${READINESS.map(([state, text]) =>
+      `<li class="${state}"><span class="pill ${state === "done" ? "pass" : "pending"}">${state === "done" ? "In place" : "Your deployment"}</span>${escapeHtml(text)}</li>`).join("")}</ul></section>`;
+}
+
+function curateBrief(title, b) {
+  if (!b) return `<section class="panel"><h2>${escapeHtml(title)}</h2><p class="empty">No valid proposal to apply.</p></section>`;
+  return `<section class="panel"><span class="source-badge">Ontology ${escapeHtml(b.ontology_version)}</span><h2>${escapeHtml(title)}</h2>
+    <div class="signal"><strong>${escapeHtml(b.verdict_label)} · ${escapeHtml(b.localisation?.label ?? "—")}</strong><small>${escapeHtml(b.headline)}</small></div>
+    ${b.changes.length ? b.changes.map(changeLine).join("") : '<p class="empty">No changes around this cohort.</p>'}</section>`;
+}
+
+function renderCurate(data, target) {
+  target.innerHTML = `${data.truth ? `<p class="panel-description notes"><strong>Answer key:</strong> ${escapeHtml(data.truth.cause_label)}${data.truth.change_id ? " · caused by " + escapeHtml(data.truth.change_id) : ""}</p>` : ""}
+    <div class="grid equal">${curateBrief("Before: current ontology", data.before)}${curateBrief("After: proposals approved", data.after)}</div>
+    <section class="panel"><h2>Curator proposals</h2><p class="panel-description">${escapeHtml(data.note)}</p>
+      ${data.proposals.length ? `<ul class="hyps">${data.proposals.map(proposalCard).join("")}</ul>` : '<p class="empty">The ontology already covers this case.</p>'}</section>`;
+}
+
+async function agentLab() {
+  setStatus("agent", "Loading backtest…");
+  try {
+    const [status, report] = await Promise.all([request("/api/v2/agent/status"), request("/api/v2/agent/backtest")]);
+    byId("agent-content").innerHTML = renderAgentLab(status, report);
+    sources.set("agent", { status, report });
+    setStatus("agent", `Backtest of ${report.summary[report.modes[0]].cases} cases · ontology ${report.ontology_version}`);
+  } catch (error) {
+    setStatus("agent", error.message || "Could not load the agent lab", true);
+  }
+  curate();
+}
+
+async function curate() {
+  const kase = byId("curate-form").elements.case.value;
+  setStatus("curate", "Running the agent, the curator and the what-if re-run…");
+  byId("curate-content").replaceChildren();
+  try {
+    const data = await request("/api/v2/agent/curate?case=" + encodeURIComponent(kase));
+    if (byId("curate-form").elements.case.value !== kase) return;
+    renderCurate(data, byId("curate-content"));
+    setStatus("curate", `${data.source.title} · ${data.proposals.length} proposal(s), ${data.applied.length} applied in memory`);
+  } catch (error) {
+    setStatus("curate", error.message || "Could not run the curator", true);
+  }
 }
 
 // ------------------------------------------------------------ knowledge graph
@@ -664,7 +806,7 @@ function updateExport() {
 
 function showView() {
   const selected = location.hash.slice(1);
-  active = ["investigate", "incident", "experiment", "ontology", "benchmarks", "evidence", "live"].includes(selected) ? selected : "investigate";
+  active = ["investigate", "incident", "experiment", "agent", "ontology", "benchmarks", "evidence", "live"].includes(selected) ? selected : "investigate";
   document.querySelectorAll(".view").forEach((view) => { view.hidden = view.id !== active; });
   document.querySelectorAll("[data-view]").forEach((link) => {
     if (link.dataset.view === active) link.setAttribute("aria-current", "page");
@@ -676,6 +818,7 @@ function showView() {
     if (canvas && viewData.report) drawChart(canvas, viewData.report);
   } else {
     if (active === "investigate") investigate();
+    if (active === "agent") agentLab();
     if (active === "ontology" && !graphData) loadOntology();
     if (active === "incident") incident();
     if (active === "experiment") experiment();
@@ -688,6 +831,8 @@ function showView() {
 byId("scope").addEventListener("change", incident);
 byId("ask").addEventListener("submit", (event) => { event.preventDefault(); investigate(); });
 byId("ask").elements.scenario.addEventListener("change", investigate);
+byId("ask").elements.engine.addEventListener("change", investigate);
+byId("curate-form").addEventListener("change", curate);
 byId("suggestions").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-question]");
   if (!button) return;

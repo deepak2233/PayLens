@@ -13,12 +13,13 @@
   <aside class="rail" aria-label="Workspace">
     <a class="brand" href="#investigate">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span><strong>PayLens</strong><small>ONTOLOGY · V2</small></span>
+      <span><strong>PayLens</strong><small>AGENTIC ONTOLOGY · V2.1</small></span>
     </a>
     <nav aria-label="Views">
       <a href="#investigate" data-view="investigate"><span class="nav-icon spark" aria-hidden="true"></span>Investigate</a>
       <a href="#incident" data-view="incident"><span class="nav-icon wave" aria-hidden="true"></span>Incident replay</a>
       <a href="#experiment" data-view="experiment"><span class="nav-icon split" aria-hidden="true"></span>Experiment readout</a>
+      <a href="#agent" data-view="agent"><span class="nav-icon spark" aria-hidden="true"></span>Agent lab</a>
       <a href="#ontology" data-view="ontology"><span class="nav-icon graph" aria-hidden="true"></span>Knowledge graph</a>
       <a href="#benchmarks" data-view="benchmarks"><span class="nav-icon layers" aria-hidden="true"></span>Open data</a>
       <a href="#evidence" data-view="evidence"><span class="nav-icon file" aria-hidden="true"></span>Evidence log</a>
@@ -37,21 +38,33 @@
       <div class="view" id="investigate">
         <div class="heading">
           <div>
-            <span class="source-badge">Ontology-driven investigator</span>
+            <span class="source-badge">Agentic ontology investigator</span>
             <h1>Ask why payments changed</h1>
-            <p>PayLens resolves your question against the payments ontology, tests every known cause and links changes only through the service graph. Each number cites the query that produced it.</p>
+            <p>A bounded agent reads the payments ontology, picks the next governed query by value of information, re-tests what is left once a cause is found, and proposes ontology fixes when it meets something the graph does not know. Each number cites the query that produced it.</p>
           </div>
           <button type="button" class="button secondary" data-export disabled>Export evidence <span aria-hidden="true">↓</span></button>
         </div>
         <form id="ask" class="scope ask" aria-label="Investigation question">
           <label class="question">Question<input name="question" maxlength="300" autocomplete="off"
             value="Why did payment success drop?"></label>
-          <label>Synthetic scenario<select name="scenario">
-            <option value="incident">Gateway regression</option>
-            <option value="mix">Traffic-mix shift</option>
-            <option value="delay">Delayed confirmations</option>
-            <option value="bank">Issuer bank outage</option>
-            <option value="steady">No incident (control)</option>
+          <label>Data<select name="scenario">
+            <optgroup label="Synthetic scenarios">
+              <option value="incident">Gateway regression</option>
+              <option value="mix">Traffic-mix shift</option>
+              <option value="delay">Delayed confirmations</option>
+              <option value="bank">Issuer bank outage</option>
+              <option value="steady">No incident (control)</option>
+            </optgroup>
+            <optgroup label="Simulated cases (agent only)">
+              <option value="case:compound-1">Gateway + issuer outage at once</option>
+              <option value="case:drift-0">New gateway the ontology lacks</option>
+              <option value="case:release-0">Client app release</option>
+              <option value="case:business-0">Business-decline surge</option>
+            </optgroup>
+          </select></label>
+          <label>Engine<select name="engine">
+            <option value="agent">Agent (v2.1)</option>
+            <option value="fixed">Fixed pipeline (v2)</option>
           </select></label>
           <button class="button primary" type="submit">Investigate</button>
         </form>
@@ -115,6 +128,28 @@
         </div>
         <div class="status-line" id="experiment-status" role="status">Loading experiment…</div>
         <div id="experiment-content"></div>
+      </div>
+
+      <div class="view" id="agent" hidden>
+        <div class="heading">
+          <div>
+            <span class="source-badge">Agent lab</span>
+            <h1>How well does the agent diagnose?</h1>
+            <p>A backtest over simulated incidents with known answers compares the fixed v2 pipeline, the agent, and the agent after its own ontology proposals are approved. The curator demo shows those proposals, each validated against the ontology's shapes and competency questions.</p>
+          </div>
+        </div>
+        <div class="status-line" id="agent-status" role="status">Loading agent lab…</div>
+        <div id="agent-content"></div>
+        <form class="scope narrow" id="curate-form" aria-label="Curator case">
+          <label>Curator case<select name="case">
+            <option value="drift-0">New gateway the ontology lacks · seed 0</option>
+            <option value="drift-1">New gateway the ontology lacks · seed 1</option>
+            <option value="release-0">Client app release · seed 0</option>
+            <option value="gateway-0">Gateway regression · seed 0</option>
+          </select></label>
+        </form>
+        <div class="status-line" id="curate-status" role="status"></div>
+        <div id="curate-content"></div>
       </div>
 
       <div class="view" id="ontology" hidden>

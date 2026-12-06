@@ -1,6 +1,6 @@
 # PayLens
 
-**Version 2 · Ontology-driven payment incident investigation and checkout experimentation**
+**Version 2.1 · Agentic, ontology-driven payment incident investigation and checkout experimentation**
 
 PayLens helps payments teams explain why checkout success dropped and decide whether a checkout change is ready for rollout review. Ask a question in plain language. The investigator resolves it against a payments ontology, tests every known cause and links deployments to the incident only through the service graph. It can tell apart a gateway regression, a routing-mix shift, delayed confirmations, an issuer bank outage and a business-decline surge, and it says when nothing needs explaining. Every number cites the governed SQL template, parameters and metric version that produced it.
 
@@ -13,6 +13,7 @@ PayLens helps payments teams explain why checkout success dropped and decide whe
 | View | What you can investigate |
 | --- | --- |
 | **Investigate** (default) | Ask "Why did payment success drop?", "UPI, last 6 hours" or "HDFC payments failing". See the verdict, every hypothesis with its status and reasons, where the loss sits, each change accepted or rejected through an ontology path, the business impact, a runbook that needs human approval, and claims verified against the step that produced them. |
+| **Agent lab** | Backtest scorecard comparing the fixed v2 pipeline, the agent, and the agent after its own ontology proposals are approved, by metric and incident kind. Curator demo: proposals with validation badges and a before/after re-run. Production-readiness checklist. |
 | **Knowledge graph** | Browse the payments ontology by layer: topology, reasoning, decline taxonomy, change sources, and metrics and experiments. Select a node to see its class chain and relations. Competency questions and shape checks run live. Download JSON-LD. |
 | **Incident replay** | Change the scenario, payment rail, cutoff, or outcome SLA. Inspect the funnel and break down the overall change by route performance and traffic mix. |
 | **Experiment readout** | See how checkout conversion changed among assigned users. Switch the observation cutoff to see which checks block an early decision. |
@@ -65,6 +66,50 @@ flowchart LR
 - **Statistically gated.** A material drop needs at least −2 pp at z ≤ −1.96. The onset needs a significant, sustained two-proportion test. The within/mix attribution is centred, so the terms add up to the total change.
 - **Evaluated against an answer key.** Five synthetic scenarios (gateway regression, routing-mix shift, delayed confirmations, issuer outage, steady control) carry injected truth. [The evaluation harness](tests/test_investigator.py) checks the verdict, localisation, onset, the exact linked change, decoy rejection and claim verification for every scenario.
 - **No model key needed.** Reasoning is deterministic. If an LLM is configured, it only narrates the verified result.
+
+## Version 2.1: the agentic layer
+
+Version 2 ran a fixed tool sequence, picked one cause and used hand-tuned thresholds in code. Version 2.1 wraps the same ontology and governed tools in a bounded agent ([`paylens/agentic`](paylens/agentic)):
+
+```mermaid
+flowchart LR
+    Q["Question"] --> U["Understand<br/>aliases → fuzzy match → optional model,<br/>constrained to ontology ids"]
+    U --> O["Observe: cohort compare<br/>(stop early if not material)"]
+    O --> D{"Decide next action<br/>value of information = priors ÷ cost<br/>(or a model choosing from that list)"}
+    D --> A["Act: one governed SQL tool"]
+    A --> S["Re-score hypotheses<br/>(supported / pending / refuted …)"]
+    S -->|pending and budget left| D
+    S --> R["Reflect: remove the explained gateway or bank,<br/>re-test the rest → second cause or joint cause"]
+    R --> X["Explore: drill unexplained loss"]
+    X --> G["Ontology gaps → curator proposals<br/>(validated by shapes + competency questions)"]
+    G --> H["Human review → new ontology version"]
+```
+
+| v2 limitation | What 2.1 does |
+| --- | --- |
+| Fixed tool order | The agent picks the next tool from what pending hypotheses still need, within a step budget (default 10), and records a decision trace. |
+| One cause only | Residual reflection removes the explained gateway or bank and re-tests what is left, so a gateway regression and an issuer outage at the same time are both reported, each with its own linked change. |
+| Thresholds in code | A `calibration` block in the ontology holds every threshold; the backtest can sweep overrides before you change it. Small route-level incidents are caught by route-level materiality, and onset uses a per-segment change point. |
+| Hand-maintained ontology | The curator turns unknown gateways, banks, decline codes and services into proposals (sources: service catalogue, data, rule or model, each with a confidence). Every proposal is checked against the shapes and competency questions. Approval on the live path writes a versioned `OntologyRevision`. |
+| Alias-only parsing | Fuzzy entity resolution ("hdcf" → HDFC); with a model configured, entity extraction is limited to ontology ids by JSON schema. |
+| App release untestable | A `ClientApp` service and a release rule compare each app version with the all-version baseline. |
+| No measurement | A simulator generates 9 incident kinds with known answers; [`scripts/backtest.py`](scripts/backtest.py) scores each mode. |
+
+**Backtest** (27 simulated cases, 3 seeds × 9 kinds, ontology 2.1.0):
+
+| Metric | Fixed v2 | Agent | Agent + approved proposals |
+| --- | --- | --- | --- |
+| Right cause | 81.5% | 92.6% | 92.6% |
+| Right place | 83.3% | 95.8% | 95.8% |
+| Right change linked | 78.9% | 84.2% | 94.7% |
+| Linked changes that are right | 100% | 100% | 100% |
+| False alarms on the control | 0% | 0% | 0% |
+
+The two remaining misses are honest: one business-decline surge falls below the materiality threshold (−1.94 pp), and one drift case has concurrent noise on another route. These are simulated incidents. Before relying on the numbers, rerun the backtest on your own labelled incidents.
+
+**Optional model.** The agent is deterministic by default. Set `PAYLENS_AGENT_LLM=anthropic` (and `pip install .[agent-llm]`) to let Claude choose among the agent's allowed actions, extract entities and classify unknown decline codes. Every model reply is constrained by a JSON schema to ontology ids, refusals and invalid replies fall back to the heuristic policy, and a model choice can change which query runs next but never how a hypothesis is scored. `PAYLENS_AGENT_MODEL` (default `claude-opus-5-5`) and `PAYLENS_AGENT_EFFORT` (default `low`) tune it; requests enable server-side model fallbacks.
+
+**Path to production.** On the live path the agent runs in shadow mode: reviewers label runs through `POST /api/v2/live/reports/{run_id}/feedback`, and `GET /api/v2/live/agent/shadow` reports agreement. Promote it to assistive use only after at least 50 labels at 90% agreement. Still needed for a real deployment: your own labelled incidents, the real change feed and service catalogue in place of the bundled sample, SSO with per-role reviewer access, and alerting on `GET /api/v2/agent/metrics`.
 
 ## Data sources
 
@@ -122,6 +167,11 @@ Register the [experiment protocol](paylens/replay/experiment.py) before enrollme
 | `GET /api/v2/scenarios` | Public scenarios and their answer keys |
 | `GET /api/v2/ontology`, `/ontology/validate`, `/ontology/jsonld`, `/ontology/entities/{id}`, `/ontology/resolve?text=…` | Public ontology graph, checks, JSON-LD export, entity lookup and question resolution |
 | `GET /api/v2/replay`, `GET /api/v2/experiments/checkout`, `GET /api/v2/benchmarks` | Public replay and benchmarks |
+| `GET /api/v2/agent/investigate?question=…&scenario=…\|case=compound-1` | Public agentic investigator; `case` picks a simulated incident (`/api/v2/agent/cases`) |
+| `GET /api/v2/agent/curate?case=drift-0`, `/agent/backtest`, `/agent/status`, `/agent/metrics` | Public curator what-if, backtest report, engine status, Prometheus metrics |
+| `POST /api/v2/live/agent/investigate` | Bearer token, PostgreSQL; runs the agent on the live ontology version and stores curator proposals for review |
+| `GET /api/v2/live/ontology/proposals`, `POST /api/v2/live/ontology/proposals/{id}/decision`, `GET /api/v2/live/ontology/revisions` | Bearer token; review proposals, approve (writes a new ontology version) or reject |
+| `POST /api/v2/live/reports/{run_id}/feedback`, `GET /api/v2/live/agent/shadow` | Bearer token; shadow-mode labels and agreement |
 | `POST /api/v2/live/investigate` | Bearer token, PostgreSQL; investigates the live store and persists the result |
 | `POST /api/v2/live/replay`, `POST /api/v2/live/experiments/{id}` | Bearer token, PostgreSQL, and read-only analytics connection |
 | `GET /api/v2/live/reports/{run_id}` | Bearer token and persisted report |
@@ -130,7 +180,7 @@ The authenticated legacy CSV endpoint and CLI use isolated temporary stores. The
 
 ## Verification
 
-The release passes **94 Python tests**, including the ontology checks and the investigator answer-key harness, and desktop and mobile browser checks. A Kafka-to-PostgreSQL integration run verified **488 distinct events** and **200 assignments**, including duplicate delivery, malformed-message quarantine, and authenticated incident and experiment readouts. [Release CI](https://github.com/deepak2233/PayLens/actions/runs/45873663465)
+The release passes **114 Python tests**, including the ontology checks, the investigator answer-key harness and the agentic layer (agent loop, curator, review workflow, backtest), and desktop and mobile browser checks. A Kafka-to-PostgreSQL integration run verified **488 distinct events** and **200 assignments**, including duplicate delivery, malformed-message quarantine, and authenticated incident and experiment readouts. [Release CI](https://github.com/deepak2233/PayLens/actions/runs/45873663465)
 
 ```bash
 python -m pip install -r requirements-dev.txt

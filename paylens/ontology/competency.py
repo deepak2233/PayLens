@@ -34,8 +34,8 @@ def _cqs(kg: KnowledgeGraph) -> list[tuple[str, str, object, object]]:
          ["guard:duplicate_charge", "guard:refund", "guard:timeout"]),
         ("CQ11", "Does governed SQL approve every ontology dimension column?",
          all(n.props["column"] in VALID_DIMENSIONS for n in kg.instances("Dimension")), True),
-        ("CQ12", "Which routes can an HDFC outage reach?", kg.routes(bank="bank:hdfc"),
-         ["route:card-c", "route:upi-a", "route:upi-b"]),
+        ("CQ12", "Does an HDFC outage reach every UPI and card route?", kg.routes(bank="bank:hdfc"),
+         Includes(["route:card-c", "route:upi-a", "route:upi-b"])),
         ("CQ13", "Is the routing engine a routing service that can shift UPI mix?",
          kg.is_a("svc:routing-engine", "RoutingService") and "route:upi-b" in kg.change_scope("routing engine")["routes"],
          True),
@@ -44,9 +44,23 @@ def _cqs(kg: KnowledgeGraph) -> list[tuple[str, str, object, object]]:
     ]
 
 
+class Includes(list):
+    """Expected answer that must be contained in the actual one.
+
+    Use it where adding facts is legitimate (a new route on an existing
+    rail), so the question guards the knowledge it was written for without
+    freezing the ontology in a closed world.
+    """
+
+
 def run_competency_questions(kg: KnowledgeGraph) -> list[dict]:
     results = []
     for cq_id, question, answer, expected in _cqs(kg):
-        results.append({"id": cq_id, "question": question, "answer": answer, "expected": expected,
-                        "passed": answer == expected})
+        if isinstance(expected, Includes):
+            passed = set(expected) <= set(answer)
+            shown = {"includes": list(expected)}
+        else:
+            passed, shown = answer == expected, expected
+        results.append({"id": cq_id, "question": question, "answer": answer, "expected": shown,
+                        "passed": passed})
     return results
