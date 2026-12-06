@@ -117,3 +117,24 @@ def test_watermark_and_conflict_gate_cannot_be_overridden(tmp_path):
         assert r["assignment_conflicts"] == 1
         assert r["effect"] is None
     db.dispose()
+
+
+def test_centred_mix_names_the_route_that_gained_share_and_onset_needs_significance():
+    with TestClient(app) as client:
+        mix = client.get("/api/v2/replay?scenario=mix").json()["report"]
+        top = mix["incident"]["largest_loss"]
+        assert top["gateway"] == "Gateway B"
+        assert all(abs(s["impact_pp"]) < abs(mix["delta_pp"]) for s in mix["segments"])
+        assert sum(mix["attribution"].values()) == pytest.approx(mix["delta_pp"])
+        incident = client.get("/api/v2/replay?scenario=incident").json()["report"]
+        assert incident["incident"]["onset_hour_utc"] == "2026-11-19T10"
+        assert all(c["lead_minutes"] >= 0 for c in incident["incident"]["nearby_changes"])
+        lagged = client.get("/api/v2/replay?scenario=incident&window_hours=6").json()["report"]
+        assert lagged["baseline_lag_hours"] == 6
+
+
+def test_guardrails_are_measured_on_real_telemetry():
+    with TestClient(app) as client:
+        result = client.get("/api/v2/experiments/checkout").json()["report"]
+        assert sum(g["control_events"] + g["treatment_events"] for g in result["guardrails"]) > 20
+        assert result["verdict"] == "review_candidate"

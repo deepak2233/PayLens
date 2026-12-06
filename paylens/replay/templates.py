@@ -10,6 +10,9 @@ _WINDOWS = {
     "baseline_start": _ts, "current_start": _ts, "mature_end": _ts, "observed_through": _ts,
     "outcome_seconds": _duration, "method": _opt_text(32),
 }
+_LAGGED = {**_WINDOWS, "baseline_end": _ts}
+_SCOPE = {k: _LAGGED[k] for k in ("baseline_start", "baseline_end", "current_start", "mature_end",
+                                  "observed_through", "outcome_seconds", "method")}
 _EXPERIMENT = {"experiment_id": lambda value: isinstance(value, str) and 0 < len(value) <= 64}
 
 REPLAY_TEMPLATES = {
@@ -122,3 +125,71 @@ REPLAY_TEMPLATES = {
         _EXPERIMENT,
     ),
 }
+
+# Cohorts with an explicit baseline window: the baseline may sit any number
+# of hours before the current cohort (same hour yesterday, last week).
+_COHORT = """
+        WITH cohort AS (
+            SELECT a.*,
+                   CASE WHEN started_at >= :current_start AND started_at < :mature_end THEN 'current'
+                        WHEN started_at >= :mature_end THEN 'recent'
+                        ELSE 'baseline' END AS period,
+                   {ATTEMPT_DEADLINE} AS deadline
+            FROM payment_attempts a
+            WHERE ((started_at >= :baseline_start AND started_at < :baseline_end)
+                   OR (started_at >= :current_start AND started_at < :observed_through))
+              AND (:method IS NULL OR method = :method)
+              AND EXISTS (
+                  SELECT 1 FROM payment_events s
+                  WHERE s.attempt_id = a.attempt_id AND s.event_type = 'payment_started'
+                    AND s.ts = a.started_at
+              )
+        ),
+        terminal AS (
+            SELECT c.attempt_id, e.ts, e.event_type, e.error_code,
+                   ROW_NUMBER() OVER (PARTITION BY c.attempt_id ORDER BY e.ts, e.event_type, e.event_id) AS rn
+            FROM cohort c
+            JOIN payment_events e ON e.attempt_id = c.attempt_id
+            WHERE e.event_type IN ('payment_succeeded', 'payment_failed')
+              AND e.ts >= c.started_at AND e.ts <= :observed_through
+        )"""
+
+_V1_SELECT = REPLAY_TEMPLATES["cohort_sla_v1"].sql.split("SELECT period, {HOUR_BUCKET}", 1)[1]
+REPLAY_TEMPLATES["cohort_sla_v2"] = Template(
+    "cohort_sla_v2", "SLA outcomes for a current cohort and a lagged baseline cohort of equal duration.",
+    _COHORT + "\n        SELECT period, {HOUR_BUCKET}" + _V1_SELECT, _SCOPE,
+)
+REPLAY_TEMPLATES["cohort_dimension_v1"] = Template(
+    "cohort_dimension_v1",
+    "SLA success by cohort, route and one ontology-approved dimension. {DIMENSION} comes from the allow-list.",
+    _COHORT + """
+        SELECT c.period, c.method, c.gateway, c.{DIMENSION} AS dim_value, COUNT(*) AS started,
+               SUM(CASE WHEN t.ts <= c.deadline AND t.event_type = 'payment_succeeded' THEN 1 ELSE 0 END) AS success_sla
+        FROM cohort c
+        LEFT JOIN terminal t ON c.attempt_id = t.attempt_id AND t.rn = 1
+        WHERE c.period IN ('baseline', 'current')
+        GROUP BY c.period, c.method, c.gateway, c.{DIMENSION}
+        ORDER BY c.method, c.gateway, dim_value, c.period
+        """, _SCOPE,
+)
+REPLAY_TEMPLATES["decline_codes_v1"] = Template(
+    "decline_codes_v1", "First terminal failures within the SLA by cohort, route and decline code.",
+    _COHORT + """
+        SELECT c.period, c.method, c.gateway, COALESCE(t.error_code, 'UNSPECIFIED') AS error_code,
+               COUNT(*) AS failures
+        FROM cohort c
+        JOIN terminal t ON c.attempt_id = t.attempt_id AND t.rn = 1
+        WHERE t.event_type = 'payment_failed' AND t.ts <= c.deadline AND c.period IN ('baseline', 'current')
+        GROUP BY c.period, c.method, c.gateway, COALESCE(t.error_code, 'UNSPECIFIED')
+        ORDER BY failures DESC
+        """, _SCOPE,
+)
+REPLAY_TEMPLATES["cohort_amount_v1"] = Template(
+    "cohort_amount_v1", "Attempt count and average ticket of the current mature cohort.",
+    """
+        SELECT COUNT(*) AS attempts, AVG(amount_paise) AS avg_amount_paise, MAX(currency) AS currency
+        FROM payment_attempts
+        WHERE started_at >= :current_start AND started_at < :mature_end
+          AND (:method IS NULL OR method = :method)
+        """, {"current_start": _ts, "mature_end": _ts, "method": _opt_text(32)},
+)

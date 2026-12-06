@@ -20,7 +20,7 @@ from paylens.tools.governed_sql import GovernedSqlError, GovernedSqlTool, write_
 
 router = APIRouter(prefix="/api/v2")
 live = APIRouter(prefix="/api/v2/live", dependencies=[Depends(require_access), Depends(require_live)])
-Scenario = Literal["incident", "mix", "delay"]
+Scenario = Literal["incident", "mix", "delay", "bank", "steady"]
 
 
 class ReplayScope(BaseModel):
@@ -153,6 +153,6 @@ def live_experiment(experiment_id: str):
 def live_report(run_id: uuid.UUID):
     with session_scope() as session:
         row = session.get(Investigation, str(run_id))
-        if not row or row.question not in {"incident_replay", "experiment_readout"}:
+        if not row or row.question not in {"incident_replay", "experiment_readout", "investigation"}:
             raise HTTPException(404, "Report not found")
         return row.report

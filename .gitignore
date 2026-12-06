@@ -17,3 +17,5 @@ venv/
 # Build artefacts
 dist/
 build/
+*.db-shm
+*.db-wal

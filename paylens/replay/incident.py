@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 from itertools import groupby
+import math
 
 from paylens.tools.governed_sql import GovernedSqlError, GovernedSqlTool
 
@@ -41,9 +42,18 @@ def _rates(counter: dict) -> dict:
 
 
 def _attribution(groups: dict, baseline: dict, current: dict) -> tuple[dict | None, list[dict]]:
+    """Exact midpoint decomposition with centred mix and unmatched terms.
+
+    Mix and unmatched effects are measured against the average overall rate
+    R̄, so a route only scores a mix loss when traffic moved toward a
+    below-average route or away from an above-average one. The centring
+    term sums to zero over all routes, so the totals still reconcile to the
+    overall change exactly.
+    """
     if not baseline["started"] or not current["started"]:
         return None, []
 
+    centre = (baseline["success_within_sla_pct"] + current["success_within_sla_pct"]) / 2
     totals = {"within_pp": 0.0, "mix_pp": 0.0, "unmatched_pp": 0.0}
     segments = []
     for (method, gateway), periods in groups.items():
@@ -53,9 +63,13 @@ def _attribution(groups: dict, baseline: dict, current: dict) -> tuple[dict | No
         w_a, w_b = before["started"] / baseline["started"], after["started"] / current["started"]
         r_a, r_b = before["success_within_sla_pct"], after["success_within_sla_pct"]
         if r_a is None or r_b is None:
-            within, mix, unmatched = 0.0, 0.0, w_b * (r_b or 0) - w_a * (r_a or 0)
+            within, mix = 0.0, 0.0
+            unmatched = w_b * ((r_b if r_b is not None else centre) - centre) \
+                - w_a * ((r_a if r_a is not None else centre) - centre)
         else:
-            within, mix, unmatched = (w_a + w_b) * (r_b - r_a) / 2, (r_b + r_a) * (w_b - w_a) / 2, 0.0
+            within = (w_a + w_b) * (r_b - r_a) / 2
+            mix = ((r_b + r_a) / 2 - centre) * (w_b - w_a)
+            unmatched = 0.0
         components = {"within_pp": within, "mix_pp": mix, "unmatched_pp": unmatched}
         for name, amount in components.items():
             totals[name] += amount
@@ -68,16 +82,46 @@ def _attribution(groups: dict, baseline: dict, current: dict) -> tuple[dict | No
     return totals, segments
 
 
+def _z(success_a: int, n_a: int, success_b: int, n_b: int) -> float | None:
+    """Pooled two-proportion z statistic for B minus A, or None without data."""
+    if not n_a or not n_b:
+        return None
+    pooled = (success_a + success_b) / (n_a + n_b)
+    se = math.sqrt(pooled * (1 - pooled) * (1 / n_a + 1 / n_b))
+    return 0.0 if se == 0 else (success_b / n_b - success_a / n_a) / se
+
+
+ONSET_Z = -1.96
+ONSET_MIN_STARTS = 20
+ONSET_MIN_GAP_PP = 5.0
+CHANGE_LOOKBACK = timedelta(hours=6)
+CHANGE_FETCH = timedelta(hours=24)
+
+
 def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_hours: int,
-                   outcome_minutes: int, method: str | None) -> dict:
+                   outcome_minutes: int, method: str | None, baseline_lag_hours: int | None = None) -> dict:
+    """Compare a mature current cohort with a baseline cohort of equal duration.
+
+    ``baseline_lag_hours`` is how far the baseline cohort starts before the
+    current one. The default (equal to the window) is the immediately
+    preceding window; 24 compares with the same hours yesterday.
+    """
+    lag = window_hours if baseline_lag_hours is None else baseline_lag_hours
+    if not window_hours <= lag <= 24 * 14:
+        raise GovernedSqlError("The baseline must not overlap the current cohort and must start within 14 days")
     observed_through = utc(observed_through)
     mature_end = observed_through - timedelta(minutes=outcome_minutes)
     current_start = mature_end - timedelta(hours=window_hours)
-    baseline_start = current_start - timedelta(hours=window_hours)
-    rows = query(sql, "cohort_sla_v1", {
+    baseline_start = current_start - timedelta(hours=lag)
+    baseline_end = baseline_start + timedelta(hours=window_hours)
+    params = {
         "baseline_start": baseline_start, "current_start": current_start, "mature_end": mature_end,
         "observed_through": observed_through, "outcome_seconds": 60 * outcome_minutes, "method": method,
-    })
+    }
+    if lag == window_hours:
+        rows = query(sql, "cohort_sla_v1", params)
+    else:
+        rows = query(sql, "cohort_sla_v2", {**params, "baseline_end": baseline_end})
     cohorts = ("baseline", "current", "recent")
     periods = {p: dict.fromkeys(_FIELDS, 0) for p in cohorts}
     hourly = defaultdict(lambda: dict.fromkeys(_FIELDS, 0))
@@ -98,17 +142,21 @@ def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_h
     delta = (current["success_within_sla_pct"] - baseline["success_within_sla_pct"]
              if attribution is not None else None)
     top = ranked[0] if ranked and ranked[0]["impact_pp"] < 0 else None
-    # Descriptive screening on matching relative hour buckets. A small or
-    # incomplete bucket cannot trigger an incident marker.
+    # Onset screening on matching relative hour buckets: a bucket is flagged
+    # only when it has enough starts, a material gap and a significant
+    # two-proportion z statistic. Two consecutive flagged hours mark onset.
     signals = []
     for (period, bucket), counts in sorted(hourly.items()):
         if period != "current":
             continue
-        earlier = (datetime.fromisoformat(bucket) - timedelta(hours=window_hours)).strftime("%Y-%m-%dT%H")
+        earlier = (datetime.fromisoformat(bucket) - timedelta(hours=lag)).strftime("%Y-%m-%dT%H")
         before = hourly.get(("baseline", earlier))
-        gap = (_rates(counts)["success_within_sla_pct"] - _rates(before)["success_within_sla_pct"]
-               if before and min(counts["started"], before["started"]) >= 20 else None)
-        signals.append((bucket, gap is not None and gap <= -5))
+        flagged = False
+        if before and min(counts["started"], before["started"]) >= ONSET_MIN_STARTS:
+            gap = _rates(counts)["success_within_sla_pct"] - _rates(before)["success_within_sla_pct"]
+            z = _z(before["success_sla"], before["started"], counts["success_sla"], counts["started"])
+            flagged = gap <= -ONSET_MIN_GAP_PP and z is not None and z <= ONSET_Z
+        signals.append((bucket, flagged))
     onset = None
     for flagged, run in groupby(signals, key=lambda point: point[1]):
         points = list(run)
@@ -121,28 +169,46 @@ def build_incident(sql: GovernedSqlTool, *, observed_through: datetime, window_h
             break
 
     changes = query(sql, "deployments_in_window", {
-        "baseline_start": current_start, "window_end": mature_end,
+        "baseline_start": current_start - CHANGE_FETCH, "window_end": mature_end,
     })
+    # An onset in the first current bucket is left-censored: the drop was
+    # already present when the cohort began, so its true start is earlier.
+    first_bucket = signals[0][0] if signals else None
+    censored = onset is not None and onset == first_bucket
     related = []
     if onset:
         first = utc(datetime.fromisoformat(onset))
+        lookback = CHANGE_FETCH if censored else CHANGE_LOOKBACK
         for change in changes:
             stamp = change["deployed_at"]
             stamp = utc(datetime.fromisoformat(stamp) if isinstance(stamp, str) else stamp)
-            if abs(first - stamp) <= timedelta(hours=2) and (not top or change["gateway"] == top["gateway"]):
-                related.append({**change, "deployed_at": stamp.isoformat()})
+            # A change can only explain an onset it precedes; the onset bucket
+            # spans an hour, so a deploy inside that hour still counts.
+            precedes = first - lookback <= stamp < first + timedelta(hours=1)
+            if precedes and (not top or not change["gateway"] or change["gateway"] == top["gateway"]):
+                related.append({**change, "deployed_at": stamp.isoformat(),
+                                "lead_minutes": round((first - stamp).total_seconds() / 60)})
     missing_start = query(sql, "cohort_start_quality_v1", {
         "baseline_start": baseline_start, "observed_through": observed_through, "method": method,
     })[0]["missing_start"]
 
     return {
         "metric": METRIC, "outcome_minutes": outcome_minutes, "method": method, "delta_pp": delta,
-        "windows": {"baseline_start": baseline_start, "current_start": current_start,
+        "baseline_lag_hours": lag, "overall_z": _z(baseline["success_sla"], baseline["started"],
+                                                     current["success_sla"], current["started"]),
+        "windows": {"baseline_start": baseline_start, "baseline_end": baseline_end, "current_start": current_start,
                     "mature_end": mature_end, "observed_through": observed_through},
         "baseline": baseline, "current": current, "recent_attempts": periods["recent"]["started"],
         "excluded_without_start": missing_start, "attribution": attribution, "segments": ranked[:30],
         "segment_count": len(ranked),
         "hourly": [{"cohort": p, "hour": bucket, **_rates(v)}
                    for (p, bucket), v in sorted(hourly.items()) if p != "recent"],
-        "incident": {"onset_hour_utc": onset, "nearby_changes": related, "largest_loss": top},
+        "incident": {"onset_hour_utc": onset, "onset_censored": censored, "nearby_changes": related,
+                     "largest_loss": top,
+                     "changes_in_window": [{**c, "deployed_at": utc(datetime.fromisoformat(c["deployed_at"])
+                                                                   if isinstance(c["deployed_at"], str)
+                                                                   else c["deployed_at"]).isoformat()}
+                                           for c in changes],
+                     "onset_rule": {"min_starts": ONSET_MIN_STARTS, "min_gap_pp": ONSET_MIN_GAP_PP,
+                                    "z_threshold": ONSET_Z, "sustained_hours": 2}},
     }

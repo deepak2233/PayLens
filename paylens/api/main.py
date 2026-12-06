@@ -18,6 +18,7 @@ Endpoints:
 """
 from __future__ import annotations
 
+import threading
 import uuid
 from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
@@ -52,17 +53,29 @@ _DASHBOARD = Path(__file__).parent / "dashboard.html"
 _PUBLIC = REPO_ROOT / "public"
 
 
+def _warm_fixtures() -> None:
+    """Build the public replay stores in the background to avoid cold first requests."""
+    from paylens.replay.demo import SCENARIOS, demo_engine
+
+    for name in ("incident", "experiment", *SCENARIOS):
+        try:
+            demo_engine(name)
+        except Exception:  # warm-up is best effort; requests build on demand
+            return
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
     if not HOSTED and SETTINGS.is_sqlite:
         create_all()
+    threading.Thread(target=_warm_fixtures, name="paylens-warm", daemon=True).start()
     yield
 
 
 app = FastAPI(
     title="PayLens API",
     version=__version__,
-    description="Payments analytics & experimentation agents",
+    description="Ontology-driven payment incident investigation and experimentation",
     lifespan=lifespan,
 )
 
@@ -309,8 +322,12 @@ def deployments(limit: int = Query(default=20, ge=1, le=100)) -> list[dict]:
         ]
 
 
+from paylens.investigator.api import live as investigator_live  # noqa: E402
+from paylens.investigator.api import router as investigator_router  # noqa: E402
 from paylens.replay.api import live, router  # noqa: E402
 
 app.include_router(router)
 app.include_router(live)
+app.include_router(investigator_router)
+app.include_router(investigator_live)
 app.include_router(private)

@@ -1,8 +1,8 @@
 # PayLens
 
-**Payment incident replay and checkout experimentation**
+**Version 2 · Ontology-driven payment incident investigation and checkout experimentation**
 
-PayLens helps payments teams explain why checkout success dropped and decide whether a checkout change is ready for rollout review. It can distinguish a gateway regression, a shift in routing volume, and late confirmations. Every result includes the metric version, time window, SQL template, and parameters used to calculate it.
+PayLens helps payments teams explain why checkout success dropped and decide whether a checkout change is ready for rollout review. Ask a question in plain language. The investigator resolves it against a payments ontology, tests every known cause and links deployments to the incident only through the service graph. It can tell apart a gateway regression, a routing-mix shift, delayed confirmations, an issuer bank outage and a business-decline surge, and it says when nothing needs explaining. Every number cites the governed SQL template, parameters and metric version that produced it.
 
 [Open the live demo](https://pay-lens-eight.vercel.app/) · [How the pipeline works](#how-the-pipeline-works) · [Data sources](#data-sources) · [Run locally](#run-locally)
 
@@ -12,6 +12,8 @@ PayLens helps payments teams explain why checkout success dropped and decide whe
 
 | View | What you can investigate |
 | --- | --- |
+| **Investigate** (default) | Ask "Why did payment success drop?", "UPI, last 6 hours" or "HDFC payments failing". See the verdict, every hypothesis with its status and reasons, where the loss sits, each change accepted or rejected through an ontology path, the business impact, a runbook that needs human approval, and claims verified against the step that produced them. |
+| **Knowledge graph** | Browse the payments ontology by layer: topology, reasoning, decline taxonomy, change sources, and metrics and experiments. Select a node to see its class chain and relations. Competency questions and shape checks run live. Download JSON-LD. |
 | **Incident replay** | Change the scenario, payment rail, cutoff, or outcome SLA. Inspect the funnel and break down the overall change by route performance and traffic mix. |
 | **Experiment readout** | See how checkout conversion changed among assigned users. Switch the observation cutoff to see which checks block an early decision. |
 | **Open data** | Explore published shopping conversion, randomized headline tests, and Pix network availability at their original reporting levels. |
@@ -43,6 +45,26 @@ flowchart TD
 > **Example from the synthetic replay.** In **Delayed confirmations**, the success rate among observed terminal outcomes is **93.64%**. The 30-minute success rate across mature starts is **80.14%**, and the replay records **189 late outcomes**. The outcome deadline exposes the customer experience the settled-only rate misses.
 
 The **public Vercel app** runs the same incident and experiment calculations on deterministic payment fixtures in SQLite and serves the published benchmark aggregates. The **private live path** connects the API to PostgreSQL and receives events from a continuously running Kafka worker. The question-driven LangGraph workflow remains available through the protected legacy API. The V2 calculations need no model key.
+
+## Version 2: the ontology-driven investigator
+
+```mermaid
+flowchart LR
+    Q["Question"] --> U["Understand: intent, entities, scope<br/>(ontology aliases)"]
+    U --> P["Plan: tools from each hypothesis's testedBy"]
+    P --> T["Governed SQL tools<br/>cohort, decompose, timing, drill-down,<br/>decline mix, impact"]
+    T --> H["Score hypotheses against their signatures"]
+    H --> L["Localise and link changes<br/>through service → gateway/bank/route paths"]
+    L --> A["Verdict, verified claims, runbook (human approval)"]
+    O[("paylens.ontology.json<br/>TBox + ABox")] -.-> U & P & H & L
+```
+
+- **Ontology as the single source of truth.** [`paylens/ontology/data/paylens.ontology.json`](paylens/ontology/data/paylens.ontology.json) holds 22 classes with an RDFS-style subclass hierarchy, 17 typed properties with domain, range and cardinality, and 64 individuals: rails, gateways, routes, issuer banks, services, decline codes and classes, dimensions, metrics, the checkout experiment and guardrails, hypotheses, tools, runbooks and intents. Payment facts stay in governed SQL; the ontology holds reference knowledge only.
+- **Validated in CI.** [SHACL-style shapes](paylens/ontology/shapes.py) reject unknown classes, dangling edges, domain, range and cardinality violations, and ambiguous aliases. [14 competency questions](paylens/ontology/competency.py) run as tests. One of them checks that every ontology dimension is approved by the governed SQL tool.
+- **Causal linking by path, not by time alone.** A deployment is linked only when the ontology connects its service to the scope of the leading cause and its timing fits the onset. In the issuer-outage scenario, a Gateway A TLS rotation lands minutes before the drop and is rejected, because a gateway change cannot cause an issuer outage.
+- **Statistically gated.** A material drop needs at least −2 pp at z ≤ −1.96. The onset needs a significant, sustained two-proportion test. The within/mix attribution is centred, so the terms add up to the total change.
+- **Evaluated against an answer key.** Five synthetic scenarios (gateway regression, routing-mix shift, delayed confirmations, issuer outage, steady control) carry injected truth. [The evaluation harness](tests/test_investigator.py) checks the verdict, localisation, onset, the exact linked change, decoy rejection and claim verification for every scenario.
+- **No model key needed.** Reasoning is deterministic. If an LLM is configured, it only narrates the verified result.
 
 ## Data sources
 
@@ -96,7 +118,11 @@ Register the [experiment protocol](paylens/replay/experiment.py) before enrollme
 
 | Endpoint | Access |
 | --- | --- |
+| `GET /api/v2/investigate?question=…&scenario=incident\|mix\|delay\|bank\|steady` | Public investigator on synthetic scenarios |
+| `GET /api/v2/scenarios` | Public scenarios and their answer keys |
+| `GET /api/v2/ontology`, `/ontology/validate`, `/ontology/jsonld`, `/ontology/entities/{id}`, `/ontology/resolve?text=…` | Public ontology graph, checks, JSON-LD export, entity lookup and question resolution |
 | `GET /api/v2/replay`, `GET /api/v2/experiments/checkout`, `GET /api/v2/benchmarks` | Public replay and benchmarks |
+| `POST /api/v2/live/investigate` | Bearer token, PostgreSQL; investigates the live store and persists the result |
 | `POST /api/v2/live/replay`, `POST /api/v2/live/experiments/{id}` | Bearer token, PostgreSQL, and read-only analytics connection |
 | `GET /api/v2/live/reports/{run_id}` | Bearer token and persisted report |
 
@@ -104,7 +130,7 @@ The authenticated legacy CSV endpoint and CLI use isolated temporary stores. The
 
 ## Verification
 
-The release passed **69 Python tests** and desktop and mobile browser checks. A Kafka-to-PostgreSQL integration run verified **488 distinct events** and **200 assignments**, including duplicate delivery, malformed-message quarantine, and authenticated incident and experiment readouts. [Release CI](https://github.com/deepak2233/PayLens/actions/runs/45873663465)
+The release passes **94 Python tests**, including the ontology checks and the investigator answer-key harness, and desktop and mobile browser checks. A Kafka-to-PostgreSQL integration run verified **488 distinct events** and **200 assignments**, including duplicate delivery, malformed-message quarantine, and authenticated incident and experiment readouts. [Release CI](https://github.com/deepak2233/PayLens/actions/runs/45873663465)
 
 ```bash
 python -m pip install -r requirements-dev.txt

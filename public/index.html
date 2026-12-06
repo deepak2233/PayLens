@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Replay payment incidents, verify experiment decisions and inspect the evidence behind every metric.">
+  <meta name="description" content="Ask why payments dropped. An ontology-driven investigator tests every known cause, links changes through the payment graph and shows the evidence behind each number.">
   <meta name="theme-color" content="#0f121a">
   <title>PayLens | Payment Operations</title>
   <link rel="stylesheet" href="/assets/style.css">
@@ -11,13 +11,15 @@
 </head>
 <body>
   <aside class="rail" aria-label="Workspace">
-    <a class="brand" href="#incident">
+    <a class="brand" href="#investigate">
       <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i></span>
-      <span><strong>PayLens</strong><small>PAYMENT OPERATIONS</small></span>
+      <span><strong>PayLens</strong><small>ONTOLOGY · V2</small></span>
     </a>
     <nav aria-label="Views">
+      <a href="#investigate" data-view="investigate"><span class="nav-icon spark" aria-hidden="true"></span>Investigate</a>
       <a href="#incident" data-view="incident"><span class="nav-icon wave" aria-hidden="true"></span>Incident replay</a>
       <a href="#experiment" data-view="experiment"><span class="nav-icon split" aria-hidden="true"></span>Experiment readout</a>
+      <a href="#ontology" data-view="ontology"><span class="nav-icon graph" aria-hidden="true"></span>Knowledge graph</a>
       <a href="#benchmarks" data-view="benchmarks"><span class="nav-icon layers" aria-hidden="true"></span>Open data</a>
       <a href="#evidence" data-view="evidence"><span class="nav-icon file" aria-hidden="true"></span>Evidence log</a>
     </nav>
@@ -32,7 +34,40 @@
       <span class="connection" id="connection" role="status"><i></i>Connecting</span>
     </header>
     <div class="content">
-      <div class="view" id="incident">
+      <div class="view" id="investigate">
+        <div class="heading">
+          <div>
+            <span class="source-badge">Ontology-driven investigator</span>
+            <h1>Ask why payments changed</h1>
+            <p>PayLens resolves your question against the payments ontology, tests every known cause and links changes only through the service graph. Each number cites the query that produced it.</p>
+          </div>
+          <button type="button" class="button secondary" data-export disabled>Export evidence <span aria-hidden="true">↓</span></button>
+        </div>
+        <form id="ask" class="scope ask" aria-label="Investigation question">
+          <label class="question">Question<input name="question" maxlength="300" autocomplete="off"
+            value="Why did payment success drop?"></label>
+          <label>Synthetic scenario<select name="scenario">
+            <option value="incident">Gateway regression</option>
+            <option value="mix">Traffic-mix shift</option>
+            <option value="delay">Delayed confirmations</option>
+            <option value="bank">Issuer bank outage</option>
+            <option value="steady">No incident (control)</option>
+          </select></label>
+          <button class="button primary" type="submit">Investigate</button>
+        </form>
+        <div class="chips" id="suggestions" aria-label="Example questions">
+          <button type="button" data-question="Why did payment success drop?">Why did payment success drop?</button>
+          <button type="button" data-question="Why did UPI success drop in the last 6 hours?">UPI, last 6 hours</button>
+          <button type="button" data-question="Why are HDFC payments failing?" data-scenario="bank">HDFC payments failing</button>
+          <button type="button" data-question="Is the checkout experiment ready to ship?">Checkout experiment ready?</button>
+          <button type="button" data-question="What is success within SLA?">What is success within SLA?</button>
+          <button type="button" data-question="Which routes depend on Gateway B?">Routes on Gateway B</button>
+        </div>
+        <div class="status-line" id="investigate-status" role="status">Loading investigation…</div>
+        <div id="investigate-content"></div>
+      </div>
+
+      <div class="view" id="incident" hidden>
         <div class="heading">
           <div>
             <span class="source-badge">Synthetic replay</span>
@@ -46,6 +81,8 @@
             <option value="incident">Gateway regression</option>
             <option value="mix">Traffic-mix shift</option>
             <option value="delay">Delayed confirmations</option>
+            <option value="bank">Issuer bank outage</option>
+            <option value="steady">No incident (control)</option>
           </select></label>
           <label>Rail<select name="method">
             <option value="">All payment rails</option><option value="upi">UPI</option><option value="card">Card</option>
@@ -78,6 +115,20 @@
         </div>
         <div class="status-line" id="experiment-status" role="status">Loading experiment…</div>
         <div id="experiment-content"></div>
+      </div>
+
+      <div class="view" id="ontology" hidden>
+        <div class="heading">
+          <div>
+            <span class="source-badge public">Knowledge graph</span>
+            <h1>Payments ontology</h1>
+            <p>The reference knowledge the investigator reasons over: routes, gateways, issuer banks, services, decline taxonomy, hypotheses, tools and runbooks. Payment facts stay in governed SQL.</p>
+          </div>
+          <button type="button" class="button secondary" id="jsonld">Download JSON-LD <span aria-hidden="true">↓</span></button>
+        </div>
+        <div class="segmented" id="layers" role="group" aria-label="Graph layer"></div>
+        <div class="status-line" id="ontology-status" role="status">Loading ontology…</div>
+        <div id="ontology-content"></div>
       </div>
 
       <div class="view" id="benchmarks" hidden>
@@ -114,7 +165,8 @@
         </div>
         <form class="scope live-scope" id="live-scope">
           <label>Access token<input name="token" type="password" autocomplete="off" required></label>
-          <label>Report<select name="report"><option value="incident">Incident replay</option><option value="experiment">Experiment readout</option></select></label>
+          <label>Report<select name="report"><option value="investigate">Ask the investigator</option><option value="incident">Incident replay</option><option value="experiment">Experiment readout</option></select></label>
+          <label id="live-question">Question<input name="question" maxlength="300" value="Why did payment success drop?"></label>
           <label id="live-id" hidden>Registered experiment ID<input name="experiment_id" maxlength="64" placeholder="checkout-v2"></label>
           <button class="button primary" type="submit">Run on live feed</button>
         </form>

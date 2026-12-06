@@ -14,7 +14,7 @@ const verdicts = { review_candidate: "Human review candidate", inconclusive: "In
 const sources = new Map();
 const requests = new Map();
 let lastReport = null;
-let active = "incident";
+let active = "investigate";
 let chartObserver;
 
 async function request(path, options = {}) {
@@ -45,11 +45,12 @@ function table(headers, rows, numeric = [], label = "") {
 }
 
 function sourceStatus(data) {
-  const scope = data.report.windows;
-  const date = dateText(scope?.observed_through ?? data.report.observed_through);
+  if (data.source.type === "ontology") return `${data.source.title} · ${Math.round(data.duration_ms)} ms`;
+  const observed = data.report?.windows?.observed_through ?? data.report?.observed_through ?? data.source.observed_through
+    ?? data.result?.readout?.observed_through;
   const coverage = { fixture: "Fixture coverage", attested: "Source coverage attested",
-    latest_event_only: "Latest event only · source coverage unverified" }[data.source.coverage];
-  return `Data through ${date} · ${coverage} · ${Math.round(data.duration_ms)} ms`;
+    latest_event_only: "Latest event only · source coverage unverified" }[data.source.coverage] ?? "Registered readout";
+  return `Data through ${dateText(observed)} · ${coverage} · ${Math.round(data.duration_ms)} ms`;
 }
 
 function renderIncident(data, target) {
@@ -61,6 +62,9 @@ function renderIncident(data, target) {
   const stages = [["Started", "started"], ["Method selected within SLA", "selected"], ["Initiated within SLA", "initiated"],
     ["Success within SLA", "success_sla"], ["Failure within SLA", "fail_sla"], ["No terminal within SLA", "no_terminal_within_sla"]];
   target.innerHTML = `
+    <section class="panel summary"><div class="summary-head"><div><span class="eyebrow">What happened</span>
+      <h2>${escapeHtml(incidentHeadline(r))}</h2></div></div><p class="narrative">${escapeHtml(incidentSummary(r))}</p>
+      <p class="panel-description"><a href="#investigate">Run the investigator</a> for a full diagnosis with issuer-bank drill-down and change linking.</p></section>
     <div class="stats">
       ${stat("Success within SLA", percent(r.current.success_within_sla_pct), "Baseline " + percent(r.baseline.success_within_sla_pct))}
       ${stat("Change vs baseline", pp(r.delta_pp), "Mature cohorts of equal duration", color(r.delta_pp))}
@@ -72,7 +76,7 @@ function renderIncident(data, target) {
         <h2>Hourly success within SLA</h2>
         <p class="panel-description">${r.outcome_minutes}-minute outcome window · aligned by hours from each cohort start</p>
         <div class="chart-wrap"><canvas role="img" aria-label="Current and baseline hourly success rates. Exact points are in the hourly data table."></canvas></div>
-        <div class="legend"><span><i></i>Current cohort</span><span><i></i>Baseline cohort</span></div>
+        <div class="legend"><span><i></i>Current cohort</span><span><i></i>Baseline cohort</span><span><i></i>Current, settled-only</span><span><i></i>Onset and changes</span></div>
         <details><summary>Hourly data</summary>${table(["Cohort", "UTC hour", "Starts", "Success within SLA"],
           r.hourly.map((b) => [b.cohort, dateText(b.hour + ":00:00Z"), integer(b.started), percent(b.success_within_sla_pct)]),
           [2, 3], "Hourly cohort data")}</details>
@@ -84,6 +88,7 @@ function renderIncident(data, target) {
           <small>${top ? escapeHtml(`${percent(top.baseline.success_within_sla_pct)} → ${percent(top.current.success_within_sla_pct)} · ${integer(top.current.started)} mature starts`)
             : "Compare route rates and traffic shares below."}</small>
         </div>
+        ${waterfall(r)}
         <dl class="breakdown">
           ${[["Within-route performance", a?.within_pp], ["Routing mix", a?.mix_pp], ["Routes appearing or disappearing", a?.unmatched_pp]]
           .map(([label, value]) => `<div><dt>${label}</dt><dd class="${color(value)}">${pp(value)}</dd></div>`).join("")}
@@ -134,8 +139,8 @@ function drawChart(canvas, report) {
   const rates = points.map((v) => v.success_within_sla_pct).filter((v) => v != null);
   const min = Math.max(0, Math.min(80, Math.floor(Math.min(...rates, 100) / 10) * 10));
   const left = 39, top = 10, plotWidth = width - 52, plotHeight = height - 33;
-  const { baseline_start: baseline, current_start: current } = report.windows;
-  const hours = (Date.parse(current) - Date.parse(baseline)) / 3600000;
+  const { baseline_start: baseline, current_start: current, mature_end: matureEnd } = report.windows;
+  const hours = (Date.parse(matureEnd) - Date.parse(current)) / 3600000;
   const x = (elapsed) => left + Math.max(0, elapsed) * plotWidth / hours;
   const y = (rate) => top + (100 - rate) * plotHeight / (100 - min);
   ctx.font = "10px ui-monospace, monospace";
@@ -153,18 +158,33 @@ function drawChart(canvas, report) {
     const h = Math.round(hours * tick / 4);
     ctx.fillText("+" + h + "h", x(h) - (tick === 4 ? 21 : 0), height - 7);
   }
-  for (const [period, start, stroke] of [["baseline", baseline, "#8595b4"], ["current", current, "#a1aaff"]]) {
-    const series = points.filter((point) => point.cohort === period && point.success_within_sla_pct != null);
+  let labelRow = 0;
+  const marker = (stamp, text, stroke) => {
+    const elapsed = (Date.parse(stamp) - Date.parse(current)) / 3600000;
+    if (elapsed < 0 || elapsed > hours) return;
+    ctx.save();
+    ctx.strokeStyle = stroke; ctx.fillStyle = stroke; ctx.setLineDash([3, 3]); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x(elapsed), top); ctx.lineTo(x(elapsed), top + plotHeight); ctx.stroke();
+    ctx.fillText(text, Math.min(x(elapsed) + 4, left + plotWidth - 60), top + 8 + 12 * (labelRow++ % 3));
+    ctx.restore();
+  };
+  if (report.incident.onset_hour_utc) marker(report.incident.onset_hour_utc + ":00:00Z", "onset", "#f2a65a");
+  (report.incident.changes_in_window ?? report.incident.nearby_changes).forEach((change, i) =>
+    marker(change.deployed_at, change.change_id, i % 2 ? "#d9b26b" : "#e8c37a"));
+  for (const [period, start, stroke, key] of [["baseline", baseline, "#8595b4", "success_within_sla_pct"],
+    ["current", current, "#a1aaff", "success_within_sla_pct"], ["settled", current, "#64e0b2", "settled_only_success_pct"]]) {
+    const cohort = period === "settled" ? "current" : period;
+    const series = points.filter((point) => point.cohort === cohort && point[key] != null);
     let last = null;
     const markers = [];
     ctx.strokeStyle = stroke;
     ctx.lineWidth = period === "current" ? 2.3 : 1.45;
     ctx.lineJoin = "round";
-    ctx.setLineDash(period === "baseline" ? [5, 4] : []);
+    ctx.setLineDash(period === "baseline" ? [5, 4] : period === "settled" ? [2, 3] : []);
     ctx.beginPath();
     for (const bucket of series) {
       const elapsed = (Date.parse(bucket.hour + ":00:00Z") - Date.parse(start)) / 3600000;
-      const px = x(elapsed), py = y(bucket.success_within_sla_pct);
+      const px = x(elapsed), py = y(Math.max(min, bucket[key]));
       if (last === null || elapsed - last > 1.1) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
       last = elapsed;
@@ -220,7 +240,7 @@ function renderExperiment(data, target) {
 function renderEvidence() {
   const target = byId("evidence-content");
   if (!lastReport) {
-    target.innerHTML = '<p class="empty">Run an incident or experiment to see its query evidence.</p>';
+    target.innerHTML = '<p class="empty">Run an investigation, incident or experiment to see its query evidence.</p>';
     return;
   }
   const info = lastReport;
@@ -229,8 +249,11 @@ function renderEvidence() {
       <h2>${escapeHtml(info.source.title)}</h2>
       <p class="panel-description">${escapeHtml(sourceStatus(info))}</p>
       <p class="meta">Run ID ${escapeHtml(info.run_id)}</p>
-      <p class="meta">Metric ${escapeHtml(info.report.metric.id)} · version ${info.report.metric.version}</p>
+      <p class="meta">${info.report?.metric ? `Metric ${escapeHtml(info.report.metric.id)} · version ${info.report.metric.version}`
+        : `Investigator verdict ${escapeHtml(info.result.verdict_label)} · ontology v${escapeHtml(info.ontology_version)}`}</p>
+      ${info.question ? `<p class="meta">Question: ${escapeHtml(info.question)}</p>` : ""}
     </section>
+    ${info.evidence.length ? "" : '<p class="empty">This answer used the ontology only, so no payment queries ran.</p>'}
     ${info.evidence.map((q) => `<section class="panel">
       <div class="measure"><h2>${escapeHtml(q.template)}</h2><span class="pill">${integer(q.rows)} rows · ${integer(q.duration_ms)} ms</span></div>
       <p class="meta">SQL SHA-256 ${escapeHtml(q.sha256)}</p>
@@ -274,12 +297,323 @@ function renderBenchmarks(data, target) {
     byId("archive-readout").innerHTML = selected ?
       table(["Arm", "Impressions", "Clicks"], selected.arms.map((arm, i) => ["Arm " + (i + 1), integer(arm[0]), integer(arm[1])]),
         [1, 2], "Upworthy aggregate counts") +
-      `<p class="panel-description">Screening estimate ${pp(selected.delta_pp)} · adjusted p ${escapeHtml(selected.adjusted_p)}
+      `<p class="panel-description">Screening estimate ${pp(selected.delta_pp)} · adjusted ${escapeHtml(pValue(selected.adjusted_p))}
       · SRM ${selected.srm_ok ? "pass" : "flagged"}. Aggregate headline results are exploratory.</p>` :
       "<p>No benchmark tests passed input validation.</p>";
   }
   byId("archive-test").addEventListener("change", selectArchive);
   selectArchive();
+}
+
+
+function incidentHeadline(r) {
+  if (r.delta_pp == null) return "Both cohorts need eligible starts";
+  if (Math.abs(r.delta_pp) < 2) return "No material change";
+  const hidden = (r.current.settled_only_success_pct - r.baseline.settled_only_success_pct) - r.delta_pp;
+  if (hidden >= 3) return "Payments are confirming late";
+  return Math.abs(r.attribution.mix_pp) > Math.abs(r.attribution.within_pp) ? "Traffic moved to a weaker route" :
+    (r.incident.largest_loss ? r.incident.largest_loss.gateway + " got worse" : "Route performance fell");
+}
+
+function incidentSummary(r) {
+  if (r.delta_pp == null) return "Choose a scope where both cohorts have mature starts.";
+  const a = r.attribution, top = r.incident.largest_loss;
+  const parts = [`Success within ${r.outcome_minutes} minutes moved ${pp(r.delta_pp)} (${percent(r.baseline.success_within_sla_pct)} → ${percent(r.current.success_within_sla_pct)}).`];
+  if (Math.abs(r.delta_pp) < 2) return parts.concat("That is within normal variation.").join(" ");
+  const settled = r.current.settled_only_success_pct - r.baseline.settled_only_success_pct;
+  if (settled - r.delta_pp >= 3) parts.push(`Settled-only success moved just ${pp(settled)}, so most of the loss is confirmations arriving after the SLA, not failures.`);
+  else if (Math.abs(a.mix_pp) > Math.abs(a.within_pp)) parts.push(`Routing mix explains ${pp(a.mix_pp)}: traffic moved toward ${top ? top.method.toUpperCase() + " · " + top.gateway : "a weaker route"} while route performance changed ${pp(a.within_pp)}.`);
+  else parts.push(`Route performance explains ${pp(a.within_pp)}, led by ${top ? top.method.toUpperCase() + " · " + top.gateway : "no single route"}.`);
+  if (r.incident.onset_hour_utc) {
+    const ids = r.incident.nearby_changes.map((c) => c.change_id);
+    parts.push(`It started around ${dateText(r.incident.onset_hour_utc + ":00:00Z")}${ids.length ? ", shortly after " + ids.join(", ") : ""}.`);
+  }
+  return parts.join(" ");
+}
+
+function waterfall(r) {
+  if (!r.attribution) return "";
+  const a = r.attribution, base = r.baseline.success_within_sla_pct, cur = r.current.success_within_sla_pct;
+  const rows = [["Baseline", 0, base], ["Within route", base, base + a.within_pp],
+    ["Routing mix", base + a.within_pp, base + a.within_pp + a.mix_pp],
+    ["Appearing routes", base + a.within_pp + a.mix_pp, cur], ["Current", 0, cur]];
+  const levels = rows.flatMap(([, s, e], i) => i === 0 || i === 4 ? [e] : [s, e]);
+  const lo = Math.floor(Math.min(...levels) - 1), hi = Math.ceil(Math.max(...levels) + 0.5);
+  const sx = (v) => 118 + (Math.max(lo, v) - lo) * 190 / (hi - lo);
+  return `<svg class="waterfall" viewBox="0 0 320 ${rows.length * 22 + 6}" role="img"
+    aria-label="Waterfall from baseline ${percent(base)} to current ${percent(cur)}: within ${pp(a.within_pp)}, mix ${pp(a.mix_pp)}, appearing routes ${pp(a.unmatched_pp)}">
+    ${rows.map(([name, s, e], i) => {
+      const total = i === 0 || i === 4;
+      const x1 = total ? sx(lo) : sx(Math.min(s, e)), x2 = total ? sx(e) : sx(Math.max(s, e));
+      const tone = total ? "total" : e < s - 1e-9 ? "neg" : e > s + 1e-9 ? "pos" : "flat";
+      return `<text x="0" y="${i * 22 + 16}">${name}</text><rect class="${tone}" x="${x1}" y="${i * 22 + 5}" width="${Math.max(1.5, x2 - x1)}" height="14" rx="2"></rect>
+        <text class="value" x="316" y="${i * 22 + 16}" text-anchor="end">${total ? percent(e, 1) : pp(e - s)}</text>`;
+    }).join("")}</svg>`;
+}
+
+// ---------------------------------------------------------------- version 2
+const SVG = "http://www.w3.org/2000/svg";
+const pValue = (p) => p == null ? "—" : p < 0.001 ? "p < 0.001" : "p = " + Number(p).toPrecision(2);
+const words = (value) => String(value ?? "").replaceAll("_", " ");
+const money = (value) => value == null ? "—" : "₹" + number.format(Math.round(value));
+const statusPill = { supported: "pass", explained: "pending", refuted: "muted", untestable: "pending",
+  not_required: "muted", linked: "pass", rejected: "muted" };
+const statusText = { supported: "Supported", explained: "Explained by another cause", refuted: "Refuted",
+  untestable: "Not testable", not_required: "Not required", linked: "Linked", rejected: "Rejected" };
+const scopeChips = (s) => [`${s.window_hours} h cohort`, `${s.outcome_minutes} min SLA`,
+  s.method ? `${s.method.toUpperCase()} only` : "All rails",
+  s.baseline_lag_hours === s.window_hours ? "Previous window baseline" :
+    s.baseline_lag_hours === 24 ? "Same hours yesterday" : `Baseline ${s.baseline_lag_hours} h earlier`];
+
+function chips(items, empty = "None") {
+  return items.length ? `<span class="chip-row">${items.map((item) => `<span class="chip">${escapeHtml(item)}</span>`).join("")}</span>`
+    : `<span class="faint">${escapeHtml(empty)}</span>`;
+}
+
+function meter(score) {
+  return `<svg class="meter" viewBox="0 0 100 6" role="img" aria-label="Score ${Math.round(score * 100)} of 100">
+    <rect class="track" width="100" height="6" rx="3"></rect><rect class="fill" width="${Math.max(0, Math.min(100, score * 100))}" height="6" rx="3"></rect></svg>`;
+}
+
+function evidenceNames(data, ids) {
+  const names = [...new Set(ids.map((i) => data.evidence[i]?.template).filter(Boolean))];
+  return names.length ? names.join(", ") : "derived from earlier evidence";
+}
+
+function claimList(data, claims) {
+  if (!claims.length) return '<p class="empty">This answer comes from the ontology, not from payment data.</p>';
+  return `<ul class="claims">${claims.map((c) => `<li><span class="check ${c.verified ? "ok" : "bad"}" aria-label="${c.verified ? "Verified" : "Unverified"}">${c.verified ? "✓" : "!"}</span>
+    <div>${escapeHtml(c.text)}<small class="meta">Step ${c.step + 1} · ${escapeHtml(c.tool)} · ${escapeHtml(evidenceNames(data, c.evidence))}</small></div></li>`).join("")}</ul>`;
+}
+
+function stepList(data, steps) {
+  return `<ol class="timeline">${steps.map((s) => `<li><span class="step-n">${s.index + 1}</span><div>
+    <strong>${escapeHtml(s.label)}</strong><small>${escapeHtml(s.purpose)}</small>
+    <small class="meta">${s.evidence.length ? integer(s.evidence.length) + " governed " + (s.evidence.length === 1 ? "query" : "queries") + " · " : ""}${escapeHtml(evidenceNames(data, s.evidence))}</small></div></li>`).join("")}</ol>`;
+}
+
+function summaryPanel(data) {
+  const r = data.result, truth = data.truth;
+  const kind = { incident: "Incident diagnosis", experiment: "Experiment readout", describe: "Ontology answer" }[r.kind];
+  const match = truth ? (truth.cause ?? "no_material_degradation") === r.verdict : null;
+  const confidence = r.confidence && r.confidence !== "n/a" ?
+    `<span class="pill ${r.confidence === "high" ? "pass" : "pending"}">${escapeHtml(r.confidence)} confidence</span>` : "";
+  return `<section class="panel summary ${r.kind}">
+    <div class="summary-head"><div><span class="eyebrow">${escapeHtml(kind)}</span><h2>${escapeHtml(r.summary.headline)}</h2></div>${confidence}</div>
+    <p class="narrative">${escapeHtml(r.summary.narrative)}</p>
+    ${truth ? `<details class="answer-key"><summary>Answer key <span class="pill ${match ? "pass" : "fail"}">${match ? "matches" : "differs"}</span></summary>
+      <p><strong>Injected:</strong> ${escapeHtml(truth.cause_label)}. ${escapeHtml(truth.story)}</p></details>` : ""}
+  </section>`;
+}
+
+function understandingPanel(data) {
+  const u = data.understanding;
+  return `<div class="understanding">
+    <div><span>Intent</span><strong>${escapeHtml(u.intent_label)}</strong></div>
+    <div><span>Entities resolved by the ontology</span>${chips(u.entities.map((e) => `${e.label} · ${words(e.type)}`), "None named")}</div>
+    <div><span>Governed scope</span>${chips(data.result.kind === "incident" ? scopeChips(u.scope) : ["Not needed"])}</div>
+  </div>${u.scope_notes.length && data.result.kind === "incident" ? `<p class="panel-description notes">${escapeHtml(u.scope_notes.join(" · "))}</p>` : ""}`;
+}
+
+function renderIncidentDiagnosis(data) {
+  const r = data.result, c = r.incident_report, imp = r.impact;
+  const hyps = r.hypotheses.map((h) => `<li class="hyp ${h.status}">
+      <div class="hyp-head"><strong>${escapeHtml(h.label)}</strong><span class="pill ${statusPill[h.status]}">${statusText[h.status]}</span></div>
+      ${h.status === "not_required" ? "" : meter(h.score)}
+      <p class="sig">${escapeHtml(h.signature)}</p>
+      <ul class="reasons">${h.reasons.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul>
+    </li>`).join("");
+  const changes = r.changes.length ? r.changes.map((ch) => `<div class="change ${ch.status}">
+      <div class="measure"><strong>${escapeHtml(ch.change_id)} · ${escapeHtml(ch.service)}</strong><span class="pill ${statusPill[ch.status]}">${statusText[ch.status]}</span></div>
+      <small class="meta">${escapeHtml(dateText(ch.deployed_at))}${ch.gateway ? " · " + escapeHtml(ch.gateway) : ""}</small>
+      ${ch.path.length ? `<div class="path">${ch.path.map((p) => `<span>${escapeHtml(p.source)}</span><i>${escapeHtml(p.predicate)}</i><span>${escapeHtml(p.target)}</span>`).join("")}</div>` : ""}
+      <ul class="reasons">${ch.reasons.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></div>`).join("")
+    : '<p class="empty">No changes were recorded around this cohort.</p>';
+  const runbooks = r.runbooks.map((rb) => `<div class="runbook"><div class="measure"><strong>${escapeHtml(rb.label)}</strong>
+      ${rb.requires_approval ? '<span class="pill pending">Needs human approval</span>' : '<span class="pill muted">Informational</span>'}</div>
+      <p>${escapeHtml(rb.steps)}</p></div>`).join("") || '<p class="empty">No action is recommended.</p>';
+  return `<div class="stats">
+      ${stat("Success within SLA", percent(c.current.success_within_sla_pct), "Baseline " + percent(c.baseline.success_within_sla_pct))}
+      ${stat("Change vs baseline", pp(c.delta_pp), c.overall_z == null ? "—" : "z = " + c.overall_z.toFixed(2), color(c.delta_pp))}
+      ${stat("Fewer successes / hour", imp.lost_successes_per_hour.toFixed(1), integer(Math.round(imp.lost_successes)) + " over the cohort", imp.lost_successes > 0 ? "loss" : "")}
+      ${stat("Value at risk / hour", money(imp.value_at_risk_per_hour), "Average ticket " + money(imp.avg_ticket))}
+    </div>
+    <div class="grid">
+      <section class="panel"><h2>Hypotheses from the ontology</h2>
+        <p class="panel-description">${escapeHtml(r.materiality)}</p><ul class="hyps">${hyps}</ul></section>
+      <div class="stack">
+        ${r.localisation.label ? `<section class="panel"><h2>Where</h2><div class="signal"><strong>${escapeHtml(r.localisation.label)}</strong>
+          <small>${escapeHtml(words(r.localisation.kind))} · reaches ${escapeHtml(r.localisation.routes.length)} route(s) in the ontology</small></div></section>` : ""}
+        <section class="panel"><h2>Changes checked through the graph</h2>${changes}</section>
+        <section class="panel"><h2>Recommended runbook</h2>${runbooks}</section>
+      </div>
+    </div>
+    <div class="grid equal">
+      <section class="panel"><h2>Investigation steps</h2><p class="panel-description">Tools come from each hypothesis's <code>testedBy</code> relation.</p>${stepList(data, r.steps)}</section>
+      <section class="panel"><h2>Verified claims</h2><p class="panel-description">Every number is checked against the output of the step it cites.</p>${claimList(data, r.claims)}</section>
+    </div>`;
+}
+
+function renderExperimentAnswer(data) {
+  const r = data.result, rep = r.readout, e = rep.effect;
+  const gates = [...rep.gates, ...rep.guardrails.map((g) => ({ ...g, name: (r.experiment.guardrail_labels[g.name] ?? words(g.name)) + " guardrail" }))];
+  return `<div class="stats">
+      ${stat("Decision", r.verdict_label, "Rollout always needs human approval", r.verdict === "hold" || r.verdict === "invalid" ? "loss" : "")}
+      ${stat("Treatment effect", pp(e?.delta_pp), e ? "95% CI " + e.ci95_pp.map(pp).join(" to ") : "Withheld until gates pass", color(e?.delta_pp))}
+      ${stat("Primary metric", r.experiment.primary_metric ?? "—", "From the ontology", "text")}
+      ${stat("Significance", pValue(e?.p_value), r.experiment.label)}
+    </div>
+    <div class="grid equal">
+      <section class="panel"><h2>Gates and guardrails</h2><dl class="breakdown">${gates.map((g) =>
+        `<div><dt>${escapeHtml(g.name)}</dt><dd><span class="pill ${g.state}">${escapeHtml(g.state)}</span></dd></div>`).join("")}</dl></section>
+      <section class="panel"><h2>Verified claims</h2>${claimList(data, r.claims)}${stepList(data, r.steps)}</section>
+    </div>`;
+}
+
+function renderDescribe(data) {
+  return `<div class="cards">${data.result.cards.map((card) => `<section class="panel">
+      <span class="source-badge">${escapeHtml(card.classes.join(" ⊂ "))}</span><h2>${escapeHtml(card.label)}</h2>
+      ${card.comment ? `<p class="panel-description">${escapeHtml(card.comment)}</p>` : ""}
+      ${Object.keys(card.props).length ? table(["Property", "Value"], Object.entries(card.props).map(([k, v]) => [words(k), String(v)]), [], "Properties") : ""}
+      ${table(["Relation", "Entity"], [...card.outgoing.map((r) => [r.label, r.target_label]), ...card.incoming.map((r) => [r.source_label + " → " + r.label, "this"])], [], "Relations")}
+      </section>`).join("")}</div>`;
+}
+
+function renderInvestigation(data, target) {
+  const body = { incident: renderIncidentDiagnosis, experiment: renderExperimentAnswer, describe: renderDescribe }[data.result.kind](data);
+  target.innerHTML = summaryPanel(data) + understandingPanel(data) + body;
+}
+
+function investigate() {
+  const form = byId("ask");
+  const params = new URLSearchParams({ question: form.elements.question.value.trim() || "Why did payment success drop?",
+    scenario: form.elements.scenario.value });
+  return load("investigate", "/api/v2/investigate?" + params.toString(), {}, renderInvestigation);
+}
+
+// ------------------------------------------------------------ knowledge graph
+const LAYERS = {
+  topology: { label: "Payment topology", columns: [["PaymentRail"], ["Route"], ["Gateway"], ["Service", "RoutingService"], ["IssuerBank"]] },
+  reasoning: { label: "Reasoning", columns: [["DeclineClass"], ["Hypothesis"], ["Tool"], ["Runbook", "Dimension"]] },
+  taxonomy: { label: "Decline taxonomy", columns: [["DeclineCode"], ["DeclineClass"], ["Hypothesis"]] },
+  changes: { label: "Change sources", columns: [["Hypothesis"], ["Service", "RoutingService"], ["Gateway", "IssuerBank", "PaymentRail"]] },
+  analytics: { label: "Metrics & experiments", columns: [["Experiment"], ["Metric", "Guardrail"], ["Dimension"]] },
+};
+let graphData = null;
+let layer = "topology";
+let selected = null;
+
+function drawGraph() {
+  const target = byId("graph");
+  if (!target || !graphData) return;
+  const spec = LAYERS[layer];
+  const columns = spec.columns.map((types) => graphData.nodes.filter((n) => types.includes(n.type)));
+  const width = 1000, nodeW = 168, nodeH = 30, gap = 12;
+  const height = Math.max(...columns.map((c) => c.length)) * (nodeH + gap) + 50;
+  const position = new Map();
+  columns.forEach((nodes, ci) => {
+    const x = 16 + ci * ((width - nodeW - 32) / Math.max(1, columns.length - 1));
+    const offset = (height - 34 - nodes.length * (nodeH + gap)) / 2 + 30;
+    nodes.forEach((n, i) => position.set(n.id, { x, y: offset + i * (nodeH + gap), col: ci, node: n }));
+  });
+  const edges = graphData.edges.filter((e) => position.has(e.source) && position.has(e.target) &&
+    position.get(e.source).col !== position.get(e.target).col);
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+  svg.setAttribute("role", "group");
+  svg.setAttribute("aria-label", spec.label + " graph. Select a node to see its relations.");
+  spec.columns.forEach((types, ci) => {
+    const t = document.createElementNS(SVG, "text");
+    t.setAttribute("x", 16 + ci * ((width - nodeW - 32) / Math.max(1, columns.length - 1)));
+    t.setAttribute("y", 16);
+    t.setAttribute("class", "col-title");
+    t.textContent = types.map(words).join(" / ");
+    svg.append(t);
+  });
+  const related = new Set();
+  if (selected) edges.forEach((e) => { if (e.source === selected || e.target === selected) { related.add(e.source); related.add(e.target); } });
+  for (const e of edges) {
+    let a = position.get(e.source), b = position.get(e.target);
+    if (a.col > b.col) [a, b] = [b, a];
+    const x1 = a.x + nodeW, y1 = a.y + nodeH / 2, x2 = b.x, y2 = b.y + nodeH / 2, mid = (x1 + x2) / 2;
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", `M${x1},${y1} C${mid},${y1} ${mid},${y2} ${x2},${y2}`);
+    const on = selected && (e.source === selected || e.target === selected);
+    path.setAttribute("class", "edge" + (on ? " on" : selected ? " dim" : ""));
+    const title = document.createElementNS(SVG, "title");
+    title.textContent = `${position.get(e.source).node.label} ${e.predicate} ${position.get(e.target).node.label}`;
+    path.append(title);
+    svg.append(path);
+  }
+  for (const { x, y, node } of position.values()) {
+    const g = document.createElementNS(SVG, "g");
+    g.setAttribute("class", `node t-${node.classes.at(-2) ?? node.type}` + (node.id === selected ? " selected" : selected && !related.has(node.id) ? " dim" : ""));
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", `${node.label}, ${words(node.type)}`);
+    g.dataset.id = node.id;
+    const rect = document.createElementNS(SVG, "rect");
+    Object.entries({ x, y, width: nodeW, height: nodeH, rx: 7 }).forEach(([k, v]) => rect.setAttribute(k, v));
+    const text = document.createElementNS(SVG, "text");
+    text.setAttribute("x", x + 10);
+    text.setAttribute("y", y + nodeH / 2 + 4);
+    text.textContent = node.label.length > 24 ? node.label.slice(0, 23) + "…" : node.label;
+    g.append(rect, text);
+    svg.append(g);
+  }
+  svg.addEventListener("click", (event) => {
+    const g = event.target.closest("g.node");
+    if (g) select(g.dataset.id);
+  });
+  svg.addEventListener("keydown", (event) => {
+    const g = event.target.closest("g.node");
+    if (g && (event.key === "Enter" || event.key === " ")) { event.preventDefault(); select(g.dataset.id); }
+  });
+  target.replaceChildren(svg);
+}
+
+function select(id) {
+  selected = selected === id ? null : id;
+  drawGraph();
+  const detail = byId("node-detail");
+  if (!selected) { detail.innerHTML = '<p class="empty">Select a node to see its properties and relations.</p>'; return; }
+  const node = graphData.nodes.find((n) => n.id === selected);
+  const name = (id) => graphData.nodes.find((n) => n.id === id)?.label ?? id;
+  const rows = [...graphData.edges.filter((e) => e.source === selected).map((e) => [e.predicate, name(e.target)]),
+    ...graphData.edges.filter((e) => e.target === selected).map((e) => [name(e.source) + " → " + e.predicate, "this"])];
+  detail.innerHTML = `<span class="source-badge">${escapeHtml(node.classes.join(" ⊂ "))}</span><h2>${escapeHtml(node.label)}</h2>
+    <p class="meta">${escapeHtml(node.id)}${node.aliases.length ? " · aliases: " + escapeHtml(node.aliases.join(", ")) : ""}</p>
+    ${Object.keys(node.props).length ? table(["Property", "Value"], Object.entries(node.props).map(([k, v]) => [words(k), String(v)]), [], "Properties") : ""}
+    ${rows.length ? table(["Relation", "Entity"], rows, [], "Relations") : ""}`;
+  const g = byId("graph").querySelector(`g[data-id="${CSS.escape(selected)}"]`);
+  g?.focus();
+}
+
+async function loadOntology() {
+  setStatus("ontology", "Loading ontology…");
+  try {
+    const [graph, checks] = await Promise.all([request("/api/v2/ontology"), request("/api/v2/ontology/validate")]);
+    graphData = graph;
+    byId("layers").innerHTML = Object.entries(LAYERS).map(([key, value]) =>
+      `<button type="button" data-layer="${key}" aria-pressed="${key === layer}">${escapeHtml(value.label)}</button>`).join("");
+    byId("ontology-content").innerHTML = `
+      <div class="stats">
+        ${stat("Classes", integer(graph.classes.length), "RDFS subclass hierarchy")}
+        ${stat("Entities", integer(graph.nodes.length), "Reference individuals")}
+        ${stat("Relations", integer(graph.edges.length), integer(graph.properties.length) + " typed properties")}
+        ${stat("Competency questions", `${checks.passed}/${checks.total}`, checks.valid ? "Shape constraints hold" : integer(checks.violations.length) + " shape violations", checks.valid && checks.passed === checks.total ? "gain" : "loss")}
+      </div>
+      <div class="grid"><section class="panel graph-panel"><div id="graph" class="graph"></div></section>
+        <section class="panel" id="node-detail"><p class="empty">Select a node to see its properties and relations.</p></section></div>
+      <section class="panel"><h2>Competency questions</h2><p class="panel-description">Each question runs in CI with an expected answer, so a modelling change cannot silently break the investigator.</p>
+        ${table(["ID", "Question", "Answer", "Result"], checks.competency_questions.map((q) =>
+          [q.id, q.question, Array.isArray(q.answer) ? q.answer.join(", ") : String(q.answer), q.passed ? "pass" : "fail"]), [], "Competency questions")}
+      </section>`;
+    setStatus("ontology", `Ontology v${graph.version} · ${checks.valid ? "all shape constraints hold" : "shape violations present"}`);
+    drawGraph();
+  } catch (error) {
+    setStatus("ontology", error.message || "Could not load the ontology", true);
+  }
 }
 
 async function load(view, path, options, render) {
@@ -330,7 +664,7 @@ function updateExport() {
 
 function showView() {
   const selected = location.hash.slice(1);
-  active = ["incident", "experiment", "benchmarks", "evidence", "live"].includes(selected) ? selected : "incident";
+  active = ["investigate", "incident", "experiment", "ontology", "benchmarks", "evidence", "live"].includes(selected) ? selected : "investigate";
   document.querySelectorAll(".view").forEach((view) => { view.hidden = view.id !== active; });
   document.querySelectorAll("[data-view]").forEach((link) => {
     if (link.dataset.view === active) link.setAttribute("aria-current", "page");
@@ -339,8 +673,10 @@ function showView() {
   if (sources.has(active)) {
     const viewData = sources.get(active);
     const canvas = byId(active).querySelector("canvas");
-    if (canvas) drawChart(canvas, viewData.report);
+    if (canvas && viewData.report) drawChart(canvas, viewData.report);
   } else {
+    if (active === "investigate") investigate();
+    if (active === "ontology" && !graphData) loadOntology();
     if (active === "incident") incident();
     if (active === "experiment") experiment();
     if (active === "benchmarks") load("benchmarks", "/api/v2/benchmarks", {}, renderBenchmarks);
@@ -350,9 +686,42 @@ function showView() {
 }
 
 byId("scope").addEventListener("change", incident);
+byId("ask").addEventListener("submit", (event) => { event.preventDefault(); investigate(); });
+byId("ask").elements.scenario.addEventListener("change", investigate);
+byId("suggestions").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-question]");
+  if (!button) return;
+  const form = byId("ask");
+  form.elements.question.value = button.dataset.question;
+  if (button.dataset.scenario) form.elements.scenario.value = button.dataset.scenario;
+  investigate();
+});
+byId("layers").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-layer]");
+  if (!button) return;
+  layer = button.dataset.layer;
+  selected = null;
+  byId("layers").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b === button)));
+  drawGraph();
+  byId("node-detail").innerHTML = '<p class="empty">Select a node to see its properties and relations.</p>';
+});
+byId("jsonld").addEventListener("click", async () => {
+  try {
+    const doc = await request("/api/v2/ontology/jsonld");
+    const url = URL.createObjectURL(new Blob([JSON.stringify(doc, null, 2)], { type: "application/ld+json" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "paylens-ontology.jsonld";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  } catch (error) {
+    setStatus("ontology", error.message || "Could not export the ontology", true);
+  }
+});
 byId("trial-stage").addEventListener("change", experiment);
 byId("live-scope").elements.report.addEventListener("change", (event) => {
-  byId("live-id").hidden = event.target.value === "incident";
+  byId("live-id").hidden = event.target.value !== "experiment";
+  byId("live-question").hidden = event.target.value !== "investigate";
 });
 byId("live-scope").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -364,9 +733,16 @@ byId("live-scope").addEventListener("submit", (event) => {
     setStatus("live", "Enter the registered experiment ID.", true);
     return;
   }
-  const path = kind === "experiment" ? "/api/v2/live/experiments/" + encodeURIComponent(experimentId) : "/api/v2/live/replay";
-  load("live", path, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-    body: kind === "incident" ? "{}" : undefined }, kind === "experiment" ? renderExperiment : renderIncident);
+  const question = (fields.get("question") ?? "").trim();
+  if (kind === "investigate" && question.length < 5) {
+    setStatus("live", "Enter a question of at least five characters.", true);
+    return;
+  }
+  const path = { experiment: "/api/v2/live/experiments/" + encodeURIComponent(experimentId),
+    investigate: "/api/v2/live/investigate", incident: "/api/v2/live/replay" }[kind];
+  const body = kind === "incident" ? "{}" : kind === "investigate" ? JSON.stringify({ question }) : undefined;
+  load("live", path, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" }, body },
+    { experiment: renderExperiment, investigate: renderInvestigation, incident: renderIncident }[kind]);
 });
 document.querySelectorAll("[data-export]").forEach((button) => button.addEventListener("click", () => {
   const data = active === "evidence" ? lastReport : sources.get(active);
